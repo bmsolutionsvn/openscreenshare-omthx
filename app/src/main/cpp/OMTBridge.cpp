@@ -999,6 +999,15 @@ extern int64_t omt_send_get_frames_sent(omt_send_t* instance);
 extern int64_t omt_send_get_frames_dropped(omt_send_t* instance);
 extern int64_t omt_send_get_recent_drops_and_reset(omt_send_t* instance);
 extern int64_t omt_send_get_bytes_sent(omt_send_t* instance);
+extern int omt_send_take_keyframe_request(omt_send_t* instance);
+
+/** True once after an OMT-HX receiver asked for a keyframe (it lost a frame). */
+JNIEXPORT jboolean JNICALL
+Java_io_github_bachtam2001_breadomtscreen_omt_OMTSender_nativeTakeKeyframeRequest(
+        JNIEnv* /* env */, jobject /* this */) {
+    std::lock_guard<std::mutex> lock(g_senderMutex);
+    return g_sender != nullptr && omt_send_take_keyframe_request(g_sender) ? JNI_TRUE : JNI_FALSE;
+}
 // Custom helper
 extern void omt_send_set_info_str(omt_send_t* instance, const char* product, const char* manufacturer);
 extern void omt_send_set_quality(omt_send_t* instance, OMTQuality quality);

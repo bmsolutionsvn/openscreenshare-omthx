@@ -302,6 +302,11 @@ public class OMTSender {
         return nativeSendAudio(planar, channels, samplesPerChannel, sampleRate, ptsNs);
     }
 
+    /** True once after an OMT-HX receiver lost a frame and asked for a keyframe. */
+    public boolean takeKeyframeRequest() {
+        return isInitialized && nativeTakeKeyframeRequest();
+    }
+
     /**
      * Frames the native encoder ring evicted to keep the capture callback non-blocking, since the
      * sender was created.
@@ -506,6 +511,8 @@ public class OMTSender {
     private native void nativeSetSenderInfo(String productName, String manufacturer);
 
     private native void nativeCleanup();
+
+    private native boolean nativeTakeKeyframeRequest();
 
     // Statistics native methods
     private native long nativeGetFramesSent();

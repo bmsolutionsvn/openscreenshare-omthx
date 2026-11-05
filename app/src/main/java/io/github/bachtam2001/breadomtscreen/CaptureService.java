@@ -372,10 +372,13 @@ public class CaptureService extends Service {
         try {
             encoder = new OMTHXEncoder(codecMime, codecTag, liveWidth, liveHeight, fps,
                     OMTHXFormat.bitrate(liveWidth, liveHeight, fps, quality, hevc));
-            encoder.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
+            final OMTHXEncoder enc = encoder;
+            enc.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
                 OMTSender s = sender;
                 if (s != null) {
                     s.sendCoded(data, offset, length, tag, width, height, fpsN, fpsD, ptsNs);
+                    // A receiver lost a frame: answer with a keyframe now instead of freezing up to 1 s.
+                    if (s.takeKeyframeRequest()) enc.requestKeyframe();
                 }
             });
             virtualDisplay.setSurface(encoder.getInputSurface());
