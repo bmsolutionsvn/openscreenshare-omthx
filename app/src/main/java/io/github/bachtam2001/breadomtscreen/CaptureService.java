@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.hardware.display.DisplayManager;
@@ -17,24 +18,33 @@ import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioTimestamp;
 import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.WindowManager;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXEncoder;
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXFormat;
 import io.github.bachtam2001.breadomtscreen.omt.OMTSender;
+import io.github.bachtam2001.breadomtscreen.settings.RateChoice;
+import io.github.bachtam2001.breadomtscreen.settings.SizeCap;
+import io.github.bachtam2001.breadomtscreen.settings.StreamSettings;
+import io.github.bachtam2001.breadomtscreen.settings.Warnings;
 
 /**
  * Owns the one MediaProjection session: a VirtualDisplay whose surface is attached only while a
@@ -52,9 +62,10 @@ public class CaptureService extends Service {
 
     public static final String EXTRA_RESULT_CODE = "resultCode";
     public static final String EXTRA_DATA = "data";
-    public static final String EXTRA_NAME = "name";
-    public static final String EXTRA_QUALITY = "quality";
-    public static final String EXTRA_FPS = "fps";
+    /** The JSON of a {@link StreamSettings}; the only stream setting the service takes. */
+    public static final String EXTRA_SETTINGS = "settings";
+
+    private static final String DEFAULT_NAME = "Phone (Screen)";
 
     /** Shown while playback capture has no permission: the session still goes live, silently. */
     public static final String SOUND_OFF_COPY =
@@ -71,7 +82,8 @@ public class CaptureService extends Service {
 
     /** One activity; it survives the service, which only pushes status. */
     public interface StatusListener {
-        void onStatus(String statusLine, float level, boolean soundOff);
+        /** {@code stats} is null while not live. */
+        void onStatus(String statusLine, float level, boolean soundOff, LiveStats stats);
     }
 
     private static volatile StatusListener statusListener;
@@ -104,6 +116,11 @@ public class CaptureService extends Service {
         return "Could not start the video encoder at " + width + "×" + height;
     }
 
+    /** Whether this codec setting really picks H.265. "hevc" without an encoder falls back to H.264. */
+    static boolean usesHevc(String codecSetting, boolean hasHevc) {
+        return !"h264".equals(codecSetting) && hasHevc;
+    }
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ViewerGate viewerGate = new ViewerGate(VIEWER_HOLD_MS);
 
@@ -117,7 +134,7 @@ public class CaptureService extends Service {
     private String codecMime;
     private int codecTag;
     private boolean hevc;
-    private int quality = 50;
+    private StreamSettings settings = StreamSettings.defaults(DEFAULT_NAME);
     private int fps = 60;
     private int liveWidth;
     private int liveHeight;
@@ -131,18 +148,34 @@ public class CaptureService extends Service {
     private boolean stopped;
     private boolean captureFailed;
     private String lastNotificationLine;
+    private PowerManager.WakeLock wakeLock;
+
+    // Live stats: counted where they happen, sampled once the window is at least a second long.
+    private final AtomicLong codedFrames = new AtomicLong();
+    private final AtomicLong codedBytes = new AtomicLong();
+    private final AtomicLong recoveredFrames = new AtomicLong();
+    private long windowStartMs;
+    private long windowFrames;
+    private long windowBytes;
+    private double shownFps;
+    private long shownBytesPerSecond;
+    private long batteryReadMs;
+    private int batteryPercent = -1;
+    private boolean charging;
+    private float batteryTempC;
 
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             if (stopped) return;
+            final long nowMs = SystemClock.elapsedRealtime();
             if (sender != null) {
                 // getViewerCount() counts but does not reap a peer that hung up; this does, so an
                 // idle announcement does not keep a dead viewer's socket for the whole session.
                 sender.pollStatsForReaping();
             }
             final int viewers = sender == null ? 0 : sender.getViewerCount();
-            final boolean capture = viewerGate.update(viewers, SystemClock.elapsedRealtime());
+            final boolean capture = viewerGate.update(viewers, nowMs);
             if (!capture) {
                 captureFailed = false;
             }
@@ -151,6 +184,7 @@ public class CaptureService extends Service {
             } else if (!capture && encoder != null) {
                 endCapture();
             }
+            updateRates(nowMs);
             publishStatus(viewers);
             handler.postDelayed(this, POLL_MS);
         }
@@ -243,10 +277,10 @@ public class CaptureService extends Service {
             return;
         }
 
-        String name = intent.getStringExtra(EXTRA_NAME);
-        quality = intent.getIntExtra(EXTRA_QUALITY, 50);
-        fps = intent.getIntExtra(EXTRA_FPS, 60);
-        soundOff = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+        settings = parseSettings(intent.getStringExtra(EXTRA_SETTINGS));
+        // With sound switched off there is nothing to warn about; only a missing permission is.
+        soundOff = settings.soundOn
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED;
 
         // startForeground must come first: from Android 14 getMediaProjection requires a running
@@ -263,11 +297,19 @@ public class CaptureService extends Service {
             return;
         }
 
-        chooseCodec();
+        hevc = usesHevc(settings.codec, Codecs.hasHevc());
+        codecMime = hevc ? "video/hevc" : "video/avc";
+        codecTag = hevc ? OMTSender.CODEC_HEVC : OMTSender.CODEC_H264;
+
         int[] display = readDisplayMetrics();
-        liveWidth = display[0];
-        liveHeight = display[1];
+        int[] capped = SizeCap.cap(display[0], display[1], settings.shortSideCap);
         densityDpi = display[2];
+        // The rate list is measured at the capped size, before SizeFit shrinks it further: a rate
+        // the codec cannot hold there would make the shrink undo the user's choice.
+        fps = RateChoice.fallback(settings.fps,
+                Codecs.availableRates(this, codecMime, capped[0], capped[1]));
+        liveWidth = capped[0];
+        liveHeight = capped[1];
         int[] fit = fitSize(liveWidth, liveHeight);
         if (fit != null) {
             liveWidth = fit[0];
@@ -275,15 +317,16 @@ public class CaptureService extends Service {
         }
 
         sender = new OMTSender();
-        if (!sender.init(name, liveWidth, liveHeight, fps, quality)) {
+        if (!sender.init(settings.name, liveWidth, liveHeight, fps, settings.quality)) {
             Log.e(TAG, "OMT sender failed to start");
             stopSession();
             return;
         }
         running = true;
+        acquireWakeLock();
 
         announcer = new Announcer(this);
-        announcer.start(name, ANNOUNCE_PORT);
+        announcer.start(settings.name, ANNOUNCE_PORT);
 
         projection.registerCallback(projectionCallback, handler);
 
@@ -342,11 +385,13 @@ public class CaptureService extends Service {
             sender = null;
         }
 
+        releaseWakeLock();
+
         // The activity may still be visible: give it the idle line so its button is not left on
         // Stop (which would otherwise look like Go Live is unavailable until the app restarts).
         StatusListener listener = statusListener;
         if (listener != null) {
-            listener.onStatus(statusLine(false, 0, 0, 0, 0), 0f, false);
+            listener.onStatus(statusLine(false, 0, 0, 0, 0), 0f, false, null);
         }
 
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -357,7 +402,7 @@ public class CaptureService extends Service {
 
     private void beginCapture() {
         startEncoder();
-        if (encoder != null) {
+        if (encoder != null && settings.soundOn) {
             startAudio();
         }
     }
@@ -371,14 +416,21 @@ public class CaptureService extends Service {
         if (encoder != null || virtualDisplay == null) return;
         try {
             encoder = new OMTHXEncoder(codecMime, codecTag, liveWidth, liveHeight, fps,
-                    OMTHXFormat.bitrate(liveWidth, liveHeight, fps, quality, hevc));
+                    OMTHXFormat.bitrate(liveWidth, liveHeight, fps, settings.quality, hevc),
+                    settings.keyframeSeconds);
             final OMTHXEncoder enc = encoder;
             enc.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
+                codedFrames.incrementAndGet();
+                codedBytes.addAndGet(length);
                 OMTSender s = sender;
                 if (s != null) {
                     s.sendCoded(data, offset, length, tag, width, height, fpsN, fpsD, ptsNs);
-                    // A receiver lost a frame: answer with a keyframe now instead of freezing up to 1 s.
-                    if (s.takeKeyframeRequest()) enc.requestKeyframe();
+                    // A receiver lost a frame: answer with a keyframe now instead of freezing up to
+                    // the keyframe interval. This is the "Recovered" number on the live card.
+                    if (s.takeKeyframeRequest()) {
+                        recoveredFrames.incrementAndGet();
+                        enc.requestKeyframe();
+                    }
                 }
             });
             virtualDisplay.setSurface(encoder.getInputSurface());
@@ -413,7 +465,8 @@ public class CaptureService extends Service {
 
     private void handleSizeChange(int width, int height) {
         if (virtualDisplay == null) return;
-        int[] fit = fitSize(width, height);
+        int[] capped = SizeCap.cap(width, height, settings.shortSideCap);
+        int[] fit = fitSize(capped[0], capped[1]);
         if (fit == null) return;
         if (fit[0] == liveWidth && fit[1] == liveHeight) return;
 
@@ -438,9 +491,9 @@ public class CaptureService extends Service {
     }
 
     private int[] fitSize(int width, int height) {
-        MediaCodecInfo.CodecCapabilities capabilities = encoderCapabilities(codecMime);
+        MediaCodecInfo.CodecCapabilities capabilities = Codecs.encoderCapabilities(codecMime);
         if (capabilities != null) {
-            int[] fit = SizeFit.fit(width, height, fps, limits(capabilities));
+            int[] fit = SizeFit.fit(width, height, fps, Codecs.limits(capabilities));
             if (fit != null) return fit;
         }
         // No capability table (or nothing fits): send the request with even sides.
@@ -450,40 +503,15 @@ public class CaptureService extends Service {
         return new int[]{evenWidth, evenHeight, fps};
     }
 
-    private void chooseCodec() {
-        hevc = encoderCapabilities("video/hevc") != null;
-        codecMime = hevc ? "video/hevc" : "video/avc";
-        codecTag = hevc ? OMTSender.CODEC_HEVC : OMTSender.CODEC_H264;
-    }
-
-    private static MediaCodecInfo.CodecCapabilities encoderCapabilities(String mime) {
-        if (mime == null) return null;
-        MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-        for (MediaCodecInfo info : list.getCodecInfos()) {
-            if (!info.isEncoder()) continue;
-            for (String type : info.getSupportedTypes()) {
-                if (type.equalsIgnoreCase(mime)) {
-                    try {
-                        return info.getCapabilitiesForType(type);
-                    } catch (IllegalArgumentException e) {
-                        return null;
-                    }
-                }
-            }
+    private static StreamSettings parseSettings(String json) {
+        if (json == null) return StreamSettings.defaults(DEFAULT_NAME);
+        try {
+            return StreamSettings.fromJson(new JSONObject(json), DEFAULT_NAME);
+        } catch (JSONException e) {
+            // A corrupt blob must not keep a phone off the air: the defaults are a valid stream.
+            Log.w(TAG, "Unreadable settings; using defaults", e);
+            return StreamSettings.defaults(DEFAULT_NAME);
         }
-        return null;
-    }
-
-    private OMTHXFormat.Limits limits(final MediaCodecInfo.CodecCapabilities capabilities) {
-        final MediaCodecInfo.VideoCapabilities video = capabilities.getVideoCapabilities();
-        return (width, height) -> {
-            try {
-                if (!video.isSizeSupported(width, height)) return 0;
-                return (int) Math.floor(video.getSupportedFrameRatesFor(width, height).getUpper());
-            } catch (RuntimeException e) {
-                return 0;
-            }
-        };
     }
 
     // ===== Audio =====
@@ -496,12 +524,14 @@ public class CaptureService extends Service {
             return;
         }
         try {
-            AudioPlaybackCaptureConfiguration capture =
+            AudioPlaybackCaptureConfiguration.Builder builder =
                     new AudioPlaybackCaptureConfiguration.Builder(projection)
-                            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                            .build();
+                            .addMatchingUsage(AudioAttributes.USAGE_GAME);
+            if (!settings.gameOnly) {
+                builder.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN);
+            }
+            AudioPlaybackCaptureConfiguration capture = builder.build();
 
             final int minBytes = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_FLOAT);
@@ -607,7 +637,63 @@ public class CaptureService extends Service {
         return System.nanoTime();
     }
 
-    // ===== Status and notification =====
+    // ===== Status, live stats and notification =====
+
+    /** Frames and bytes per second, sampled over a window of at least a second. */
+    private void updateRates(long nowMs) {
+        final long frames = codedFrames.get();
+        final long bytes = codedBytes.get();
+        if (windowStartMs == 0) {
+            windowStartMs = nowMs;
+            windowFrames = frames;
+            windowBytes = bytes;
+            return;
+        }
+        final long elapsed = nowMs - windowStartMs;
+        if (elapsed < 1000) return;   // keep the previous value between windows
+        shownFps = (frames - windowFrames) * 1000d / elapsed;
+        shownBytesPerSecond = Math.round((bytes - windowBytes) * 1000d / elapsed);
+        windowStartMs = nowMs;
+        windowFrames = frames;
+        windowBytes = bytes;
+    }
+
+    /** The sticky battery broadcast, read once a second in step with the rates. */
+    private void readBattery(long nowMs) {
+        if (nowMs - batteryReadMs < 1000) return;
+        batteryReadMs = nowMs;
+        Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (battery == null) {
+            batteryPercent = -1;
+            return;
+        }
+        final int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        final int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        batteryPercent = level >= 0 && scale > 0 ? Math.round(level * 100f / scale) : -1;
+        final int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                || status == BatteryManager.BATTERY_STATUS_FULL;
+        batteryTempC = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+    }
+
+    private LiveStats buildLiveStats(long nowMs) {
+        readBattery(nowMs);
+        LiveStats stats = new LiveStats();
+        stats.fps = shownFps;
+        stats.bytesPerSecond = shownBytesPerSecond;
+        stats.dropped = sender == null ? 0 : sender.getFramesDropped();
+        stats.recovered = recoveredFrames.get();
+        stats.viewers = sender == null ? new String[0] : sender.getViewerAddresses();
+        stats.soundOn = settings.soundOn && !soundOff;
+        stats.batteryPercent = batteryPercent;
+        stats.charging = charging;
+        stats.batteryTempC = batteryTempC;
+        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        stats.warning = powerManager == null
+                ? null
+                : Warnings.pick(powerManager.getCurrentThermalStatus(), batteryPercent, charging);
+        return stats;
+    }
 
     private void publishStatus(int viewers) {
         final String line;
@@ -618,18 +704,42 @@ public class CaptureService extends Service {
         } else {
             line = statusLine(false, 0, 0, 0, 0);
         }
+        final LiveStats stats = encoder == null ? null : buildLiveStats(SystemClock.elapsedRealtime());
         final float currentLevel = audioRunning ? level : 0f;
         StatusListener listener = statusListener;
         if (listener != null) {
-            listener.onStatus(line, currentLevel, soundOff);
+            listener.onStatus(line, currentLevel, soundOff, stats);
         }
-        if (!line.equals(lastNotificationLine)) {
-            lastNotificationLine = line;
+        final String notificationLine = stats == null || stats.warning == null
+                ? line
+                : line + " · " + stats.warning;
+        if (!notificationLine.equals(lastNotificationLine)) {
+            lastNotificationLine = notificationLine;
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
-                manager.notify(NOTIFICATION_ID, buildNotification(line));
+                manager.notify(NOTIFICATION_ID, buildNotification(notificationLine));
             }
         }
+    }
+
+    // ===== Keep the screen on =====
+
+    @SuppressWarnings("deprecation")   // SCREEN_BRIGHT_WAKE_LOCK: the game's window owns the screen
+    private void acquireWakeLock() {
+        if (!settings.keepScreenOn || wakeLock != null) return;
+        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (powerManager == null) return;
+        wakeLock = powerManager.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
+                "OMTScreen:live");
+        wakeLock.setReferenceCounted(false);
+        wakeLock.acquire();
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock == null) return;
+        if (wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
     }
 
     private Notification buildNotification(String text) {

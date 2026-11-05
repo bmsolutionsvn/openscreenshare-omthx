@@ -260,6 +260,19 @@ int Sender::viewerCount() const {
     return n;
 }
 
+std::vector<std::string> Sender::viewerAddresses() const {
+    std::vector<std::string> addresses;
+    std::lock_guard<std::mutex> lock(channelsMutex_);
+    for (const auto& ch : channels_) {
+        if (!ch->isConnected() || !ch->isVideoSubscribed()) continue;
+        const std::string address = ch->getRemoteAddress();
+        if (std::find(addresses.begin(), addresses.end(), address) == addresses.end()) {
+            addresses.push_back(address);
+        }
+    }
+    return addresses;
+}
+
 SenderStats Sender::getStats() {
     cleanupDisconnected();
     

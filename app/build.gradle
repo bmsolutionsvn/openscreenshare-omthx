@@ -37,6 +37,8 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    // The android.jar org.json stubs return defaults on the JVM, so the pure rules need the real one.
+    testImplementation 'org.json:json:20231013'
 }
 
 java {
