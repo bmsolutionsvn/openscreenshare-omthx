@@ -19,6 +19,35 @@ android {
         }
     }
 
+    // Release signing, the same way as OMT Camera: four RELEASE_* keys in local.properties
+    // (gitignored). Without them the release is signed with the debug key, which installs but
+    // cannot upgrade over a build signed with the real key.
+    def keystoreProperties = new Properties()
+    def keystorePropertiesFile = rootProject.file("local.properties")
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+    }
+    def haveReleaseKey = keystoreProperties['RELEASE_STORE_FILE'] != null
+
+    signingConfigs {
+        release {
+            if (haveReleaseKey) {
+                storeFile file(keystoreProperties['RELEASE_STORE_FILE'])
+                storePassword keystoreProperties['RELEASE_STORE_PASSWORD']
+                keyAlias keystoreProperties['RELEASE_KEY_ALIAS']
+                keyPassword keystoreProperties['RELEASE_KEY_PASSWORD']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig = haveReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    println "OMT Screen release is signed with the ${haveReleaseKey ? 'release' : 'DEBUG'} key"
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -44,5 +73,28 @@ dependencies {
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+// The APK is published as OMTScreen.apk (release) / OMTScreen-<type>.apk, like OMTCamera.apk.
+// AGP 9 has no outputFileName, so assemble copies its one APK to that name.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def name = variant.name
+        def desired = variant.buildType == "release" ? "OMTScreen.apk" : "OMTScreen-${variant.buildType}.apk"
+        def outDir = layout.buildDirectory.dir("outputs/apk/${name}")
+        def publish = tasks.register("publish${name.capitalize()}OmtApk") {
+            doLast {
+                def apks = fileTree(outDir).matching { include "*.apk" }.files.findAll { it.name != desired }
+                if (apks.size() != 1) {
+                    throw new GradleException("expected one APK in ${outDir.get()}, found: " + apks*.name.join(", "))
+                }
+                def target = new File(outDir.get().asFile, desired)
+                java.nio.file.Files.copy(apks[0].toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                logger.lifecycle("OMT Screen: ${apks[0].name} -> ${target}")
+            }
+        }
+        tasks.matching { it.name == "assemble${name.capitalize()}" }.configureEach { finalizedBy(publish) }
     }
 }

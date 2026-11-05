@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="128" alt="OMT Screen logo"></p>
+
 # Open ScreenShare OMT-HX
 
 Share an Android phone's screen **and game sound** over the network as an **OMT-HX** source (Open Media Transport, High Efficiency). It's built for capturing mobile games into a live production without the frame drops and in-game lag that phone casting causes.
@@ -66,7 +68,9 @@ Every setting is disabled while live: stop to change it.
 ./gradlew.bat assembleDebug
 ```
 
-`ANDROID_HOME` must point at the Android SDK. The build uses NDK 27.3.13750724 and CMake 3.22.1, and the APK is `app/build/outputs/apk/debug/app-debug.apk`.
+`ANDROID_HOME` must point at the Android SDK. The build uses NDK 27.3.13750724 and CMake 3.22.1, and the APK is `app/build/outputs/apk/debug/OMTScreen-debug.apk`.
+
+Release: `./gradlew.bat assembleRelease` gives `app/build/outputs/apk/release/OMTScreen.apk`. It is signed with the key named by `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` in `local.properties` (never committed), and with the debug key when those are missing; the build log says which.
 
 Checks without a phone:
 

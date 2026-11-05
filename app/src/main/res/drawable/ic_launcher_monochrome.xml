@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (monochrome) version: outline only. OMT Screen: a landscape phone sending its screen (waves) and live (red dot). Kept inside the
+     66dp adaptive-icon safe zone around the centre (54,54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Broadcast waves above the phone -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M48.34,40.34 A8,8 0 0,1 59.66,40.34" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M44.1,36.1 A14,14 0 0,1 63.9,36.1" />
+    <!-- Phone body with the screen cut out -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M34,48h40a5,5 0 0,1 5,5v11.4a5,5 0 0,1 -5,5h-40a5,5 0 0,1 -5,-5v-11.4a5,5 0 0,1 5,-5z M34,51h40a2,2 0 0,1 2,2v11.4a2,2 0 0,1 -2,2h-40a2,2 0 0,1 -2,-2v-11.4a2,2 0 0,1 2,-2z" />
+    <!-- Live dot on the screen -->
+    <path android:fillColor="#EF4444"
+        android:pathData="M55,58.7m-4.5,0a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <!-- Punch-hole camera: it reads as a phone, not a TV -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M35.8,58.7m-1.4,0a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0" />
+</vector>
