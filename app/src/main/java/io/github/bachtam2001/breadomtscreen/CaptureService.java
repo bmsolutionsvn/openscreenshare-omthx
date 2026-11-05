@@ -135,7 +135,6 @@ public class CaptureService extends Service {
     private int codecTag;
     private boolean hevc;
     private StreamSettings settings = StreamSettings.defaults(DEFAULT_NAME);
-    private int quality = 50;
     private int fps = 60;
     private int liveWidth;
     private int liveHeight;
@@ -279,6 +278,10 @@ public class CaptureService extends Service {
         }
 
         settings = parseSettings(intent.getStringExtra(EXTRA_SETTINGS));
+        // With sound switched off there is nothing to warn about; only a missing permission is.
+        soundOff = settings.soundOn
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED;
 
         // startForeground must come first: from Android 14 getMediaProjection requires a running
         // mediaProjection foreground service.
@@ -314,7 +317,7 @@ public class CaptureService extends Service {
         }
 
         sender = new OMTSender();
-        if (!sender.init(settings.name, liveWidth, liveHeight, fps, quality)) {
+        if (!sender.init(settings.name, liveWidth, liveHeight, fps, settings.quality)) {
             Log.e(TAG, "OMT sender failed to start");
             stopSession();
             return;
@@ -413,7 +416,7 @@ public class CaptureService extends Service {
         if (encoder != null || virtualDisplay == null) return;
         try {
             encoder = new OMTHXEncoder(codecMime, codecTag, liveWidth, liveHeight, fps,
-                    OMTHXFormat.bitrate(liveWidth, liveHeight, fps, quality, hevc),
+                    OMTHXFormat.bitrate(liveWidth, liveHeight, fps, settings.quality, hevc),
                     settings.keyframeSeconds);
             final OMTHXEncoder enc = encoder;
             enc.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
@@ -727,7 +730,7 @@ public class CaptureService extends Service {
         PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (powerManager == null) return;
         wakeLock = powerManager.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
                 "OMTScreen:live");
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();

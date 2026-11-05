@@ -404,16 +404,23 @@ public class MainActivity extends Activity {
 
     private void setControlsEnabled(boolean enabled) {
         nameField.setEnabled(enabled);
+        nameField.setAlpha(enabled ? 1f : 0.45f);
         presetSpinner.setEnabled(enabled);
+        presetSpinner.setAlpha(enabled ? 1f : 0.45f);
         presetSave.setEnabled(enabled);
+        presetSave.setAlpha(enabled ? 1f : 0.45f);
         soundSwitch.setEnabled(enabled);
+        soundSwitch.setAlpha(enabled ? 1f : 0.45f);
         keepScreenSwitch.setEnabled(enabled);
+        keepScreenSwitch.setAlpha(enabled ? 1f : 0.45f);
         RadioGroup[] groups = {sizeGroup, rateGroup, qualityGroup, codecGroup, keyframeGroup,
                 captureGroup};
         for (RadioGroup group : groups) {
             group.setEnabled(enabled);
             for (int i = 0; i < group.getChildCount(); i++) {
-                group.getChildAt(i).setEnabled(enabled);
+                View child = group.getChildAt(i);
+                child.setEnabled(enabled);
+                child.setAlpha(enabled ? 1f : 0.45f);
             }
         }
     }
@@ -425,9 +432,11 @@ public class MainActivity extends Activity {
         liveShown = live;
         liveButton.setText(live ? "Stop" : "Go Live");
         liveButton.setBackgroundResource(live ? R.drawable.button_live : R.drawable.button_go);
+        // Dark text on the live red reaches 5.2:1; white on it would be 3.8:1.
+        liveButton.setTextColor(getColor(live ? R.color.bg : android.R.color.white));
         pill.setSelected(live);
         pill.setText(live ? "● LIVE" : "IDLE");
-        pill.setTextColor(getColor(live ? R.color.text : R.color.text_secondary));
+        pill.setTextColor(getColor(live ? R.color.bg : R.color.text_secondary));
         stopNote.setVisibility(live ? View.VISIBLE : View.GONE);
         setControlsEnabled(!live);
     }

@@ -275,7 +275,7 @@
                 android:minWidth="72dp"
                 android:text="Save"
                 android:textAllCaps="false"
-                android:textColor="@color/accent"
+                android:textColor="@color/text"
                 android:textSize="14sp" />
         </LinearLayout>
 
