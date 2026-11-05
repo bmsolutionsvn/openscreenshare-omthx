@@ -194,6 +194,27 @@ int omt_send_viewers(omt_send_t* instance) {
     return reinterpret_cast<omt::Sender*>(instance)->viewerCount();
 }
 
+/**
+ * The video viewers' IPv4 addresses, newline-separated and NUL-terminated into `out`.
+ * Returns the number of bytes written (0 when there are no viewers or the buffer is unusable).
+ */
+int omt_send_viewer_addresses(omt_send_t* instance, char* out, int capacity) {
+    if (!instance || !out || capacity <= 0) return 0;
+    const std::vector<std::string> addresses =
+            reinterpret_cast<omt::Sender*>(instance)->viewerAddresses();
+    std::string joined;
+    for (size_t i = 0; i < addresses.size(); ++i) {
+        if (i > 0) joined += '\n';
+        joined += addresses[i];
+    }
+    if (joined.empty()) return 0;
+    int length = static_cast<int>(joined.size());
+    if (length > capacity - 1) length = capacity - 1;   // never write past the caller's buffer
+    std::memcpy(out, joined.data(), static_cast<size_t>(length));
+    out[length] = '\0';
+    return length;
+}
+
 // Custom helper for Android Bridge
 void omt_send_set_info_str(omt_send_t* instance, const char* product, const char* manufacturer) {
     if (instance && product && manufacturer) {

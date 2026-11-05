@@ -937,6 +937,27 @@ Java_io_github_bachtam2001_breadomtscreen_omt_OMTSender_nativeGetViewerCount(
     return g_sender == nullptr ? 0 : omt_send_viewers(g_sender);
 }
 
+extern int omt_send_viewer_addresses(omt_send_t* instance, char* out, int capacity);
+
+/**
+ * The video viewers' IPv4 addresses, one per line. Null when there is no sender or no viewer; the
+ * Java side turns that into an empty array.
+ */
+JNIEXPORT jstring JNICALL
+Java_io_github_bachtam2001_breadomtscreen_omt_OMTSender_nativeGetViewerAddresses(
+        JNIEnv* env,
+        jobject /* this */) {
+    std::lock_guard<std::mutex> lock(g_senderMutex);
+    if (g_sender == nullptr) return nullptr;
+
+    // Addresses are dotted IPv4, so this holds ~60 viewers; past that the field is a crowd, not a
+    // card. (A cut list still ends on a whole address: the helper truncates and null-terminates.)
+    char buffer[1024];
+    const int length = omt_send_viewer_addresses(g_sender, buffer, (int)sizeof(buffer));
+    if (length <= 0) return nullptr;
+    return env->NewStringUTF(buffer);
+}
+
 /**
  * Get the discovery address string for this sender.
  */

@@ -361,6 +361,13 @@ public class OMTSender {
         return isInitialized ? nativeGetViewerCount() : 0;
     }
 
+    /** The video viewers' IPv4 addresses; empty when not initialised or when nobody watches. */
+    public String[] getViewerAddresses() {
+        String joined = isInitialized ? nativeGetViewerAddresses() : null;
+        if (joined == null || joined.isEmpty()) return new String[0];
+        return joined.split("\n");
+    }
+
     /**
      * Get the discovery address for this sender.
      * Format: "HOSTNAME (Name)"
@@ -505,6 +512,8 @@ public class OMTSender {
     private native int nativeGetConnectionCount();
 
     private native int nativeGetViewerCount();
+
+    private native String nativeGetViewerAddresses();
 
     private native String nativeGetAddress();
 

@@ -197,6 +197,12 @@ public:
      * so connectionCount() is twice what a user thinks of as "viewers".
      */
     int viewerCount() const;
+
+    /**
+     * IPv4 address of every receiver watching video, duplicates removed (each receiver holds a
+     * video/metadata connection and an audio one, and both come from the same address).
+     */
+    std::vector<std::string> viewerAddresses() const;
     
     /**
      * Get aggregated statistics
