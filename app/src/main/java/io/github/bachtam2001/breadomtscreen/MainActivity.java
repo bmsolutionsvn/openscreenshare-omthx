@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.bachtam2001.breadomtscreen.omt.OMTStreamName;
+import io.github.bachtam2001.breadomtscreen.settings.StreamSettings;
 
 /**
  * The one screen: source name, quality, rate, Go Live / Stop, and what the phone is doing right now.
@@ -62,7 +63,7 @@ public class MainActivity extends Activity {
 
     private boolean live;
 
-    private final CaptureService.StatusListener statusListener = (line, level, soundOff) ->
+    private final CaptureService.StatusListener statusListener = (line, level, soundOff, stats) ->
             runOnUiThread(() -> {
                 live = CaptureService.isRunning();
                 statusText.setText(line);
@@ -231,13 +232,14 @@ public class MainActivity extends Activity {
         }
 
         persistSettings();
+        StreamSettings settings = StreamSettings.defaults(normalizedName());
+        settings.quality = selectedQuality();
+        settings.fps = selectedRate();
         Intent start = new Intent(this, CaptureService.class)
                 .setAction(CaptureService.ACTION_START)
                 .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
                 .putExtra(CaptureService.EXTRA_DATA, data)
-                .putExtra(CaptureService.EXTRA_NAME, normalizedName())
-                .putExtra(CaptureService.EXTRA_QUALITY, selectedQuality())
-                .putExtra(CaptureService.EXTRA_FPS, selectedRate());
+                .putExtra(CaptureService.EXTRA_SETTINGS, settings.toJson().toString());
         startForegroundService(start);
     }
 

@@ -25,7 +25,6 @@ import java.nio.ByteBuffer;
  */
 public class OMTHXEncoder {
     private static final String TAG = "OMTHXEncoder";
-    private static final int IFRAME_INTERVAL_S = 1;
     private static final long DEQUEUE_TIMEOUT_US = 10_000;
 
     /** One encoded access unit, ready for {@code OMTSender.sendCoded}. */
@@ -52,7 +51,8 @@ public class OMTHXEncoder {
      *                 device's encoders by the caller
      * @param codecTag the OMT FourCC to stamp on every access unit (HEVC or H264)
      */
-    public OMTHXEncoder(String mime, int codecTag, int width, int height, int fps, int bitrate)
+    public OMTHXEncoder(String mime, int codecTag, int width, int height, int fps, int bitrate,
+                        float keyframeSeconds)
             throws IOException {
         this.codecTag = codecTag;
         this.width = width;
@@ -66,9 +66,10 @@ public class OMTHXEncoder {
         format.setInteger(MediaFormat.KEY_BITRATE_MODE,
                 MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_INTERVAL_S);
+        // A float on API 25+: the longest wait a newly joining viewer pays for an IDR.
+        format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, keyframeSeconds);
         // A receiver that connects after the stream started cannot decode anything before an IDR
-        // that carries the parameter sets. One second is the ceiling on that black frame.
+        // that carries the parameter sets. The keyframe interval is the ceiling on that black frame.
         format.setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1);
         format.setInteger(MediaFormat.KEY_OPERATING_RATE, fps);
         // A still screen must stay a live source. Without this, MediaCodec on a VirtualDisplay-fed

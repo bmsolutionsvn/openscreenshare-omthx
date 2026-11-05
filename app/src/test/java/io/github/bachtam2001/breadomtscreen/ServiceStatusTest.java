@@ -39,4 +39,12 @@ public class ServiceStatusTest {
         assertEquals("Could not start the video encoder at 2400×1080",
                 CaptureService.encoderFailedLine(2400, 1080));
     }
+
+    @Test
+    public void theCodecSettingDecidesHevc() {
+        assertTrue(CaptureService.usesHevc("auto", true));
+        assertFalse(CaptureService.usesHevc("auto", false));
+        assertFalse(CaptureService.usesHevc("h264", true));
+        assertFalse(CaptureService.usesHevc("hevc", false));
+    }
 }
