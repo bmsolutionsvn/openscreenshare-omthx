@@ -8,7 +8,11 @@ The app is **OMT Screen**. It's the sister of [Open Camera OMT-HX](https://githu
 
 - **Hardware encoding.** The screen renders straight into the phone's H.265 (HEVC) encoder, or H.264 when the phone has no HEVC encoder. The app never touches the pixels, so the game keeps its frame rate.
 - **The phone's own shape.** A 21:9 phone sends 21:9 at its native resolution. When the encoder can't keep up, the size is scaled down evenly, with the shape kept.
-- **60 fps** by default, or 30. A still screen keeps sending frames.
+- **60 fps** by default; 30, 60, 90 or 120 where the display and the encoder can do it. A still screen keeps sending frames.
+- **Fit to the Wi-Fi.** Cap the short side at Native, 1440, 1080 or 720; the phone's shape is kept in both orientations.
+- **Codec and keyframe under your control.** Auto, H.265 or H.264, and a 0.5 s, 1 s or 2 s keyframe interval.
+- **Live stats and warnings.** A live card shows fps, bitrate, dropped and recovered frames, viewers, sound, battery and phone temperature, with a banner when the phone is hot or the battery is low.
+- **Named presets.** Save a named setup per event and load it back on any phone; anything the phone cannot do falls back to what it can.
 - **Game sound** as standard OMT audio (32-bit float, 48 kHz stereo), in sync with the picture.
 - **Encodes only while someone watches.** With no viewer connected, nothing is captured or encoded. Encoding stops 5 s after the last viewer leaves.
 - **Game-only sharing on Android 14+.** Choose the game app in Android's prompt, and notifications, the status bar and other apps never reach the stream.
@@ -32,15 +36,29 @@ vMix can't decode OMT-HX itself. BreadCamera or OMT-Bridge converts it, picture 
 ## Usage
 
 1. Install the APK and open **OMT Screen**.
-2. Set the name, Quality (Low / Medium / High) and Rate (60 / 30).
-3. Tap **Go Live** and allow Record audio. Android needs that permission to capture game sound; the microphone is never used.
-4. Accept Android's **Start sharing?** prompt. On Android 14+, choose the game app.
-5. Switch to the game. The phone shows `Idle: waiting for a viewer` until a receiver connects.
-6. Add the source in BreadCamera or OMT-Bridge.
+2. Set the name and the picture: **Size** (Native, 1440, 1080 or 720 — caps the short side), **Rate** (30, 60, 90 or 120; only what this phone can do), **Quality** (Low / Medium / High, with a live Mbps estimate), **Codec** (Auto / H.265 / H.264) and **Keyframe** (0.5 s / 1 s / 2 s). Under **Sound** set **Send sound** and **Capture** (Game only, or Game + media); under **Phone** set **Keep the screen on while live**.
+3. Optionally save the setup: **Save** next to the preset list names it, and picking that name later fills every control back in. Long-press the preset list to delete a preset.
+4. Tap **Go Live** and allow Record audio. Android needs that permission to capture game sound, and it is only asked for when **Send sound** is on; the microphone is never used.
+5. Accept Android's **Start sharing?** prompt. On Android 14+, choose the game app.
+6. Switch to the game. The phone shows `Idle: waiting for a viewer` until a receiver connects.
+7. Add the source in BreadCamera or OMT-Bridge.
 
 **No sound?** Some games block sound capture. Android then gives silence and no error, and the meter stays flat. The picture is unaffected.
 
 To stop, tap **Stop** in the app or in its notification, or end sharing from Android's own controls.
+
+## The live card
+
+While a viewer is watching, the card under the status line shows one row per number:
+
+- **Sending**: coded frames per second and the bitrate going out.
+- **Dropped** / **Recovered**: frames the network queue dropped, and keyframes sent because a receiver lost a frame.
+- **Viewers**: the IPv4 address of each receiver watching the picture.
+- **Sound**: the sound meter, or `Sound off`.
+- **Battery**: level, whether the phone is charging, and the battery temperature.
+- **Warning banner** (amber, with an icon): `Phone is hot: lower the rate or size.` or `Battery low: plug in the charger.` The notification carries the same warning.
+
+Every setting is disabled while live: stop to change it.
 
 ## Build
 
@@ -70,6 +88,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File qa/run-audio-frame.ps1   # O
 9. Ending sharing from Android's own controls stops the app.
 10. Refusing Record audio still goes live, with the "Sound is off" message.
 11. Stop, then Go Live again, asks consent again and works.
+12. Each Size and Rate choice reaches the receiver at that size and rate.
+13. 90 and 120 appear only on a high-refresh phone.
+14. H.264 is forced when chosen.
+15. "Game only" drops a music app's sound.
+16. The live card's numbers match omthx-recv's within a few percent.
+17. The screen stays on with Keep screen on.
+18. The hot and the low-battery banners appear when they should.
+19. A saved preset survives an app restart.
 
 ## License and credits
 
