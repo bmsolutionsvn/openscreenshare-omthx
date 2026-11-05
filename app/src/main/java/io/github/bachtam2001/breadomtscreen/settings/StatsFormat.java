@@ -16,8 +16,10 @@ public final class StatsFormat {
         return String.format(Locale.ROOT, "%.1f Mbps", bytesPerSecond * 8.0 / 1e6);
     }
 
+    /** @param tempC NaN when the phone does not report a temperature; it is then left out. */
     public static String battery(int percent, boolean charging, float tempC) {
-        return percent + "% · " + (charging ? "charging · " : "") + Math.round(tempC) + " °C";
+        return percent + "%" + (charging ? " · charging" : "")
+                + (Float.isNaN(tempC) ? "" : " · " + Math.round(tempC) + " °C");
     }
 
     public static String mbpsEstimate(int bitsPerSecond) {

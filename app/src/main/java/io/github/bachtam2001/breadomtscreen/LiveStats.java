@@ -14,7 +14,7 @@ public final class LiveStats {
     public boolean soundOn;
     public int batteryPercent = -1;
     public boolean charging;
-    public float batteryTempC;
+    public float batteryTempC = Float.NaN;   // NaN: not reported
     /** The warning copy, or null when the phone is fine. */
     public String warning;
 }

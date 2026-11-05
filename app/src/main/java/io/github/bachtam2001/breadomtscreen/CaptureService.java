@@ -466,9 +466,17 @@ public class CaptureService extends Service {
     private void handleSizeChange(int width, int height) {
         if (virtualDisplay == null) return;
         int[] capped = SizeCap.cap(width, height, settings.shortSideCap);
+        // The new size may allow a different rate (some encoders are not symmetric). Always start
+        // from the user's choice, so rotating back can raise it again.
+        final int oldFps = fps;
+        fps = RateChoice.fallback(settings.fps,
+                Codecs.availableRates(this, codecMime, capped[0], capped[1]));
         int[] fit = fitSize(capped[0], capped[1]);
-        if (fit == null) return;
-        if (fit[0] == liveWidth && fit[1] == liveHeight) return;
+        if (fit == null) {
+            fps = oldFps;
+            return;
+        }
+        if (fit[0] == liveWidth && fit[1] == liveHeight && fps == oldFps) return;
 
         boolean encoding = encoder != null;
         if (encoding) stopEncoder();
@@ -673,7 +681,10 @@ public class CaptureService extends Service {
         final int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL;
-        batteryTempC = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+        // Not every phone reports it; NaN hides it on the card rather than showing "0 °C".
+        batteryTempC = battery.hasExtra(BatteryManager.EXTRA_TEMPERATURE)
+                ? battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                : Float.NaN;
     }
 
     private LiveStats buildLiveStats(long nowMs) {

@@ -24,6 +24,12 @@ public class StatsFormatTest {
     }
 
     @Test
+    public void anUnreportedTemperatureIsLeftOut() {
+        assertEquals("64% · charging", StatsFormat.battery(64, true, Float.NaN));
+        assertEquals("64%", StatsFormat.battery(64, false, Float.NaN));
+    }
+
+    @Test
     public void theEstimateIsAWholeNumberOfMegabits() {
         assertEquals("~16 Mbps", StatsFormat.mbpsEstimate(15_500_000));
     }
