@@ -88,7 +88,14 @@ public class OMTHXEncoder {
         }
 
         codec = MediaCodec.createEncoderByType(mime);
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        } catch (IllegalArgumentException e) {
+            // Some encoders refuse the key (the emulator's software ones do). Nothing is lost:
+            // emit() puts the parameter sets in front of each IDR itself.
+            format.removeKey(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES);
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        }
         surface = codec.createInputSurface();
     }
 
