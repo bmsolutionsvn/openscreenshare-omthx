@@ -50,4 +50,16 @@ public final class AudioPack {
     public static long anchor(long currentNs, long measuredNs, long toleranceNs) {
         return Math.abs(measuredNs - currentNs) > toleranceNs ? measuredNs : currentNs;
     }
+
+    /**
+     * How long sound takes from the mixer to the speaker, from an AudioTrack: `mixedFrames` (its
+     * playback head) is what the mixer has taken, the timestamp says which frame the speaker played
+     * when. Video players show each picture when its sound reaches the speaker, so playback capture,
+     * which takes the sound at the mixer, gets it this much ahead of its picture.
+     */
+    public static long outputLatencyNs(long mixedFrames, long timestampFrame, long timestampNs,
+                                       long nowNs, int sampleRate) {
+        final double playingNow = timestampFrame + (nowNs - timestampNs) * (double) sampleRate / 1e9;
+        return (long) ((mixedFrames - playingNow) * 1e9 / sampleRate);
+    }
 }

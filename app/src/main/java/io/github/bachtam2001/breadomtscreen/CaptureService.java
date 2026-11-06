@@ -36,6 +36,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXEncoder;
@@ -145,6 +146,13 @@ public class CaptureService extends Service {
     private int densityDpi;
 
     private AudioRecord audioRecord;
+    // Picture and sound leave the phone together. Sound is stamped with when the phone's speaker plays
+    // it (video players show each picture then) and held until that time; the picture waits only when
+    // the sound still comes later, through Android's ~50-80 ms capture pipe.
+    private final AvSync avSync = new AvSync();
+    private TimedQueue videoQueue;
+    private TimedQueue audioQueue;
+    private OutputLatency outputLatency;
     private Thread audioThread;
     private volatile boolean audioRunning;
     private volatile float level;
@@ -423,12 +431,26 @@ public class CaptureService extends Service {
                     OMTHXFormat.bitrate(liveWidth, liveHeight, fps, settings.quality, hevc),
                     settings.keyframeSeconds);
             final OMTHXEncoder enc = encoder;
+            final TimedQueue delay = new TimedQueue("OMTPictureDelay");
+            videoQueue = delay;
             enc.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
                 codedFrames.incrementAndGet();
                 codedBytes.addAndGet(length);
                 OMTSender s = sender;
                 if (s != null) {
-                    s.sendCoded(data, offset, length, tag, width, height, fpsN, fpsD, ptsNs);
+                    final long now = System.nanoTime();
+                    final long due = avSync.videoDueNs(ptsNs, now);
+                    if (!delay.sendNowIfFree(due, now, () ->
+                            s.sendCoded(data, offset, length, tag, width, height, fpsN, fpsD, ptsNs))) {
+                        // Held: the encoder's buffer is only valid during this callback.
+                        final ByteBuffer copy = copyOf(data, offset, length);
+                        delay.push(due, () -> {
+                            OMTSender later = sender;
+                            if (later != null) {
+                                later.sendCoded(copy, 0, length, tag, width, height, fpsN, fpsD, ptsNs);
+                            }
+                        });
+                    }
                     // A receiver lost a frame: answer with a keyframe now instead of freezing up to
                     // the keyframe interval. This is the "Recovered" number on the live card.
                     if (s.takeKeyframeRequest()) {
@@ -445,6 +467,10 @@ public class CaptureService extends Service {
                 encoder.stop();
                 encoder = null;
             }
+            if (videoQueue != null) {
+                videoQueue.stop();
+                videoQueue = null;
+            }
             virtualDisplay.setSurface(null);
         }
     }
@@ -458,6 +484,21 @@ public class CaptureService extends Service {
         if (victim != null) {
             victim.stop();
         }
+        TimedQueue delay = videoQueue;
+        videoQueue = null;
+        if (delay != null) {
+            delay.stop();
+        }
+    }
+
+    private static ByteBuffer copyOf(ByteBuffer src, int offset, int length) {
+        ByteBuffer from = src.duplicate();
+        from.limit(offset + length);
+        from.position(offset);
+        ByteBuffer copy = ByteBuffer.allocateDirect(length);
+        copy.put(from);
+        copy.flip();
+        return copy;
     }
 
     // ===== Size changes =====
@@ -560,6 +601,12 @@ public class CaptureService extends Service {
                     .build();
 
             audioRecord.startRecording();
+            audioQueue = new TimedQueue("OMTSoundDelay");
+            try {
+                outputLatency = new OutputLatency();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Cannot measure the speaker delay; sound is not shifted", e);
+            }
             soundOff = false;
             audioRunning = true;
             audioThread = new Thread(this::audioLoop, "OMTAudio");
@@ -589,6 +636,14 @@ public class CaptureService extends Service {
             }
             audioThread = null;
         }
+        if (audioQueue != null) {
+            audioQueue.stop();
+            audioQueue = null;
+        }
+        if (outputLatency != null) {
+            outputLatency.stop();
+            outputLatency = null;
+        }
         releaseAudio();
         level = 0f;
     }
@@ -609,6 +664,7 @@ public class CaptureService extends Service {
         long firstFrameNs = -1;
         long framesSoFar = 0;
         long nextCheck = 0;  // framesSoFar at which to measure the capture clock again
+        long speakerNs = 0;  // the speaker delay the stamps carry
         while (audioRunning) {
             final AudioRecord record = audioRecord;
             if (record == null) return;
@@ -635,10 +691,21 @@ public class CaptureService extends Service {
                 nextCheck = framesSoFar + SAMPLE_RATE;  // once a second
             }
             final float[] planar = AudioPack.toPlanar(interleaved, framesRead, CHANNELS);
-            final long ptsNs = AudioPack.ptsNs(firstFrameNs, framesSoFar, SAMPLE_RATE);
+            final OutputLatency speaker = outputLatency;
+            speakerNs = AudioPack.anchor(speakerNs, speaker == null ? 0 : speaker.latencyNs(),
+                    ANCHOR_TOLERANCE_NS);
+            // When the phone's speaker plays this block: what a video player lines its picture up with.
+            final long ptsNs = AudioPack.ptsNs(firstFrameNs, framesSoFar, SAMPLE_RATE) + speakerNs;
+            final long endNs = AudioPack.ptsNs(ptsNs, framesRead, SAMPLE_RATE);
             final OMTSender s = sender;
-            if (s != null) {
-                s.sendAudio(planar, CHANNELS, framesRead, SAMPLE_RATE, ptsNs);
+            final TimedQueue q = audioQueue;
+            if (s != null && q != null) {
+                final int frames = framesRead;
+                final Runnable send = () -> {
+                    s.sendAudio(planar, CHANNELS, frames, SAMPLE_RATE, ptsNs);
+                    avSync.audioSent(System.nanoTime(), endNs);
+                };
+                if (!q.sendNowIfFree(endNs, System.nanoTime(), send)) q.push(endNs, send);
             }
             framesSoFar += framesRead;
             level = AudioPack.level(interleaved, read);
