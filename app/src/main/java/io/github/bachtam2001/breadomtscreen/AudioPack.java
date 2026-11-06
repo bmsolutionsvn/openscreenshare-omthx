@@ -51,15 +51,41 @@ public final class AudioPack {
         return Math.abs(measuredNs - currentNs) > toleranceNs ? measuredNs : currentNs;
     }
 
+    // ===== The speaker probe: a short quiet 18 kHz chirp the phone plays and then finds in its capture =====
+
+    public static final int PROBE_HZ = 18_000;
+    public static final int PROBE_SAMPLES = 1920;       // 40 ms at 48 kHz
+    static final float PROBE_LEVEL = 0.05f;              // -26 dBFS
+    private static final int WINDOW = 240;               // 5 ms; 18 kHz is exactly bin 90 at 48 kHz
+    private static final double FOUND = PROBE_LEVEL * WINDOW / 2 * 0.3;  // 30% of the chirp's bin magnitude
+
+    /** Sample k of the chirp at 48 kHz, with 5 ms raised-cosine edges so it starts and stops without a click. */
+    public static float probeSample(int k) {
+        if (k < 0 || k >= PROBE_SAMPLES) return 0f;
+        final int edge = WINDOW;
+        double gain = 1;
+        if (k < edge) gain = 0.5 - 0.5 * Math.cos(Math.PI * k / edge);
+        else if (k >= PROBE_SAMPLES - edge) gain = 0.5 - 0.5 * Math.cos(Math.PI * (PROBE_SAMPLES - 1 - k) / edge);
+        return (float) (PROBE_LEVEL * gain * Math.sin(2 * Math.PI * PROBE_HZ * k / 48_000.0));
+    }
+
     /**
-     * How long sound takes from the mixer to the speaker, from an AudioTrack: `mixedFrames` (its
-     * playback head) is what the mixer has taken, the timestamp says which frame the speaker played
-     * when. Video players show each picture when its sound reaches the speaker, so playback capture,
-     * which takes the sound at the mixer, gets it this much ahead of its picture.
+     * Where the chirp starts in one channel of captured 48 kHz sound: the first sample of the first
+     * 5 ms window whose 18 kHz content is chirp-loud, or -1. Music and speech carry almost nothing up
+     * there, so a quiet chirp still stands out.
      */
-    public static long outputLatencyNs(long mixedFrames, long timestampFrame, long timestampNs,
-                                       long nowNs, int sampleRate) {
-        final double playingNow = timestampFrame + (nowNs - timestampNs) * (double) sampleRate / 1e9;
-        return (long) ((mixedFrames - playingNow) * 1e9 / sampleRate);
+    public static int probeOnset(float[] samples, int count) {
+        final double coeff = 2 * Math.cos(2 * Math.PI * PROBE_HZ / 48_000.0);
+        for (int start = 0; start + WINDOW <= count; start += WINDOW / 2) {
+            double s1 = 0, s2 = 0;
+            for (int i = start; i < start + WINDOW; i++) {
+                final double s0 = samples[i] + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            final double magnitude = Math.sqrt(s1 * s1 + s2 * s2 - coeff * s1 * s2);
+            if (magnitude >= FOUND) return start;
+        }
+        return -1;
     }
 }

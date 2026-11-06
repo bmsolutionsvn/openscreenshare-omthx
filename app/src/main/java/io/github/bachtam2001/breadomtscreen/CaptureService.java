@@ -14,7 +14,9 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioTimestamp;
 import android.media.MediaCodecInfo;
@@ -37,6 +39,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXEncoder;
@@ -82,6 +85,9 @@ public class CaptureService extends Service {
     // Above one mixer period (~21 ms): the reported capture position counts what sits in the system's
     // capture pipe, so it jumps by up to a period, and re-aligning on that jitter jumped the stamps.
     private static final long ANCHOR_TOLERANCE_NS = 40_000_000L;
+    // A new probe measurement moves the sound only when it differs this much (a few ms of detection
+    // jitter would otherwise jump the stamps every 20 s).
+    private static final long PROBE_TOLERANCE_NS = 15_000_000L;
     private static final long POLL_MS = 250;
     private static final long VIEWER_HOLD_MS = 5000;
 
@@ -147,12 +153,16 @@ public class CaptureService extends Service {
 
     private AudioRecord audioRecord;
     // Picture and sound leave the phone together. Sound is stamped with when the phone's speaker plays
-    // it (video players show each picture then) and held until that time; the picture waits only when
-    // the sound still comes later, through Android's ~50-80 ms capture pipe.
+    // it (video players show each picture then), found by playing a chirp and hearing it come back,
+    // and held until that time; the picture waits only when the sound would still come later.
     private final AvSync avSync = new AvSync();
     private TimedQueue videoQueue;
     private TimedQueue audioQueue;
-    private OutputLatency outputLatency;
+    private SpeakerProbe speakerProbe;
+    // Games show each picture at once instead of waiting for its sound to reach the speaker, so while
+    // one plays sound is stamped with when the mixer took it, not when the speaker plays it.
+    private AudioManager.AudioPlaybackCallback playbackWatch;
+    private volatile boolean gameSound;
     private Thread audioThread;
     private volatile boolean audioRunning;
     private volatile float level;
@@ -603,9 +613,20 @@ public class CaptureService extends Service {
             audioRecord.startRecording();
             audioQueue = new TimedQueue("OMTSoundDelay");
             try {
-                outputLatency = new OutputLatency();
+                speakerProbe = new SpeakerProbe();
             } catch (RuntimeException e) {
-                Log.w(TAG, "Cannot measure the speaker delay; sound is not shifted", e);
+                Log.w(TAG, "Cannot play the speaker probe; sound is not shifted", e);
+            }
+            final AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager != null) {
+                playbackWatch = new AudioManager.AudioPlaybackCallback() {
+                    @Override
+                    public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                        gameSound = anyGame(configs);
+                    }
+                };
+                audioManager.registerAudioPlaybackCallback(playbackWatch, new Handler(Looper.getMainLooper()));
+                gameSound = anyGame(audioManager.getActivePlaybackConfigurations());
             }
             soundOff = false;
             audioRunning = true;
@@ -640,12 +661,25 @@ public class CaptureService extends Service {
             audioQueue.stop();
             audioQueue = null;
         }
-        if (outputLatency != null) {
-            outputLatency.stop();
-            outputLatency = null;
+        if (speakerProbe != null) {
+            speakerProbe.stop();
+            speakerProbe = null;
         }
+        if (playbackWatch != null) {
+            final AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager != null) audioManager.unregisterAudioPlaybackCallback(playbackWatch);
+            playbackWatch = null;
+        }
+        gameSound = false;
         releaseAudio();
         level = 0f;
+    }
+
+    private static boolean anyGame(List<AudioPlaybackConfiguration> configs) {
+        for (AudioPlaybackConfiguration c : configs) {
+            if (c.getAudioAttributes().getUsage() == AudioAttributes.USAGE_GAME) return true;
+        }
+        return false;
     }
 
     private void releaseAudio() {
@@ -664,7 +698,12 @@ public class CaptureService extends Service {
         long firstFrameNs = -1;
         long framesSoFar = 0;
         long nextCheck = 0;  // framesSoFar at which to measure the capture clock again
-        long speakerNs = 0;  // the speaker delay the stamps carry
+        long speakerShiftNs = 0; // capture time -> when the phone's speaker plays it, from the probe
+        long mixerShiftNs = 0;   // capture time -> when the mixer took it
+        boolean shifted = false;
+        long heardNs = -1;       // when the latest chirp was captured, until paired with its speaker time
+        long lastHeardNs = Long.MIN_VALUE / 2;  // half, so atNs - lastHeardNs cannot overflow
+        int pairedChirp = 0;
         while (audioRunning) {
             final AudioRecord record = audioRecord;
             if (record == null) return;
@@ -691,11 +730,30 @@ public class CaptureService extends Service {
                 nextCheck = framesSoFar + SAMPLE_RATE;  // once a second
             }
             final float[] planar = AudioPack.toPlanar(interleaved, framesRead, CHANNELS);
-            final OutputLatency speaker = outputLatency;
-            speakerNs = AudioPack.anchor(speakerNs, speaker == null ? 0 : speaker.latencyNs(),
-                    ANCHOR_TOLERANCE_NS);
+            final long capturedNs = AudioPack.ptsNs(firstFrameNs, framesSoFar, SAMPLE_RATE);
+            final SpeakerProbe probe = speakerProbe;
+            if (probe != null) {
+                final int at = AudioPack.probeOnset(planar, framesRead);  // the first channel
+                final long atNs = AudioPack.ptsNs(capturedNs, Math.max(0, at), SAMPLE_RATE);
+                if (at >= 0 && atNs - lastHeardNs > 200_000_000L) {      // the chirp spans two blocks
+                    heardNs = atNs;
+                    lastHeardNs = atNs;
+                }
+                if (heardNs >= 0 && probe.chirpId() != pairedChirp) {
+                    final long measured = probe.chirpSpeakerNs() - heardNs;
+                    if (Math.abs(measured) < 1_000_000_000L) {  // else not this chirp: wait for the next
+                        final long mixer = probe.chirpMixerNs() - heardNs;
+                        speakerShiftNs = shifted
+                                ? AudioPack.anchor(speakerShiftNs, measured, PROBE_TOLERANCE_NS) : measured;
+                        mixerShiftNs = shifted ? AudioPack.anchor(mixerShiftNs, mixer, PROBE_TOLERANCE_NS) : mixer;
+                        shifted = true;
+                    }
+                    pairedChirp = probe.chirpId();
+                    heardNs = -1;
+                }
+            }
             // When the phone's speaker plays this block: what a video player lines its picture up with.
-            final long ptsNs = AudioPack.ptsNs(firstFrameNs, framesSoFar, SAMPLE_RATE) + speakerNs;
+            final long ptsNs = capturedNs + (gameSound ? mixerShiftNs : speakerShiftNs);
             final long endNs = AudioPack.ptsNs(ptsNs, framesRead, SAMPLE_RATE);
             final OMTSender s = sender;
             final TimedQueue q = audioQueue;

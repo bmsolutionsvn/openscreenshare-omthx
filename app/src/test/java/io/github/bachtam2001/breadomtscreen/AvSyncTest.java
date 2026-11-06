@@ -52,13 +52,6 @@ public class AvSyncTest {
     }
 
     @Test
-    public void theSpeakerDelayIsWhatTheMixerTookMinusWhatIsPlaying() {
-        // The speaker played frame 48 000 at 10 s; 10 ms later the mixer has taken 51 360 frames:
-        // 48 480 are playing, so 2 880 frames (60 ms) are on their way to the speaker.
-        assertEquals(60 * MS, AudioPack.outputLatencyNs(51_360, 48_000, 10_000 * MS, 10_010 * MS, 48_000), 1);
-    }
-
-    @Test
     public void heldSendsLeaveInOrderAndNotBeforeTheirTime() throws Exception {
         final List<Integer> sent = new ArrayList<>();
         final List<Long> sentAt = new ArrayList<>();

@@ -10,7 +10,7 @@ package io.github.bachtam2001.breadomtscreen;
 public final class AvSync {
 
     /** Never hold the picture longer than this, whatever the sound does. */
-    static final long MAX_LAG_NS = 250_000_000L;
+    static final long MAX_LAG_NS = 400_000_000L;
     /** No sound sent for this long (sound off, capture stopped): pictures go at once. */
     static final long STALE_NS = 1_000_000_000L;
 
