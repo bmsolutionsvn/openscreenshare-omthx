@@ -77,6 +77,8 @@ public class CaptureService extends Service {
     private static final int SAMPLE_RATE = 48000;
     private static final int CHANNELS = 2;
     private static final int AUDIO_FRAMES = 960;          // 20 ms
+    // How far the audio stamps may stray from the capture clock before they are re-aligned with it.
+    private static final long ANCHOR_TOLERANCE_NS = 10_000_000L;
     private static final long POLL_MS = 250;
     private static final long VIEWER_HOLD_MS = 5000;
 
@@ -604,6 +606,7 @@ public class CaptureService extends Service {
         final float[] interleaved = new float[AUDIO_FRAMES * CHANNELS];
         long firstFrameNs = -1;
         long framesSoFar = 0;
+        long nextCheck = 0;  // framesSoFar at which to measure the capture clock again
         while (audioRunning) {
             final AudioRecord record = audioRecord;
             if (record == null) return;
@@ -623,8 +626,11 @@ public class CaptureService extends Service {
             if (read == 0) continue;
 
             final int framesRead = read / CHANNELS;
-            if (firstFrameNs < 0) {
-                firstFrameNs = firstFrameTimeNs(record);
+            if (framesSoFar >= nextCheck) {
+                final long measured = measuredFrameZeroNs(record, framesSoFar + framesRead);
+                firstFrameNs = firstFrameNs < 0 ? measured
+                        : AudioPack.anchor(firstFrameNs, measured, ANCHOR_TOLERANCE_NS);
+                nextCheck = framesSoFar + SAMPLE_RATE;  // once a second
             }
             final float[] planar = AudioPack.toPlanar(interleaved, framesRead, CHANNELS);
             final long ptsNs = AudioPack.ptsNs(firstFrameNs, framesSoFar, SAMPLE_RATE);
@@ -637,12 +643,14 @@ public class CaptureService extends Service {
         }
     }
 
-    private static long firstFrameTimeNs(AudioRecord record) {
+    /** When sample 0 was captured; `framesRead` samples have been read so far, this block included. */
+    private static long measuredFrameZeroNs(AudioRecord record, long framesRead) {
         AudioTimestamp timestamp = new AudioTimestamp();
         if (record.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-            return timestamp.nanoTime;
+            return AudioPack.frameZeroNs(timestamp.nanoTime, timestamp.framePosition, SAMPLE_RATE);
         }
-        return System.nanoTime();
+        // No timestamp yet: the last sample read was captured about now.
+        return AudioPack.frameZeroNs(System.nanoTime(), framesRead, SAMPLE_RATE);
     }
 
     // ===== Status, live stats and notification =====

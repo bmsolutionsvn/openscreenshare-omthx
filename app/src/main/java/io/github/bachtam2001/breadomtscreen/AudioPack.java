@@ -33,4 +33,21 @@ public final class AudioPack {
     public static long ptsNs(long firstFrameNs, long framesSoFar, int sampleRate) {
         return firstFrameNs + framesSoFar * 1_000_000_000L / sampleRate;
     }
+
+    /**
+     * When sample 0 was captured, from an AudioTimestamp: it times sample `framePosition`, not
+     * sample 0, so stamping with its nanoTime alone stamps every block late by that many samples.
+     */
+    public static long frameZeroNs(long timestampNs, long framePosition, int sampleRate) {
+        return timestampNs - framePosition * 1_000_000_000L / sampleRate;
+    }
+
+    /**
+     * The sample-0 time to stamp with: the measured one once it is more than `toleranceNs` from the
+     * current one (the start was misjudged, or the audio clock drifted), else the current one, so
+     * the timestamp jitter of each measurement never reaches the stream.
+     */
+    public static long anchor(long currentNs, long measuredNs, long toleranceNs) {
+        return Math.abs(measuredNs - currentNs) > toleranceNs ? measuredNs : currentNs;
+    }
 }

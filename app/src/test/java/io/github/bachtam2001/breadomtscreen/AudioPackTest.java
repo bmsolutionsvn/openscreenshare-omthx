@@ -25,4 +25,18 @@ public class AudioPackTest {
     public void timestampsAdvanceOnTheMonotonicClock() {
         assertEquals(1_000_001_000L, AudioPack.ptsNs(1_000, 48_000, 48_000));
     }
+
+    @Test
+    public void sampleZeroIsTimedBackFromTheReportedPosition() {
+        // The capture reports sample 4800 at 5 s: sample 0 was captured 100 ms earlier.
+        assertEquals(4_900_000_000L, AudioPack.frameZeroNs(5_000_000_000L, 4_800, 48_000));
+    }
+
+    @Test
+    public void theClockIsReAnchoredOnlyWhenItHasDrifted() {
+        final long tol = 10_000_000L;
+        assertEquals(1_000L, AudioPack.anchor(1_000L, 1_000L + 9_000_000L, tol));    // jitter: keep
+        assertEquals(1_000L + 11_000_000L, AudioPack.anchor(1_000L, 1_000L + 11_000_000L, tol));
+        assertEquals(1_000L - 11_000_000L, AudioPack.anchor(1_000L, 1_000L - 11_000_000L, tol));
+    }
 }
