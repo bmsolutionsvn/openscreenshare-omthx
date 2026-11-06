@@ -50,7 +50,7 @@ class AsyncPool {
 public:
     /**
      * Create pool with specified count and buffer size
-     * @param count Number of buffers (default: NETWORK_ASYNC_COUNT = 4)
+     * @param count Number of buffers (default: NETWORK_ASYNC_COUNT)
      * @param bufferSize Initial size per buffer (default: 1MB)
      */
     AsyncPool(int count = Constants::NETWORK_ASYNC_COUNT, 

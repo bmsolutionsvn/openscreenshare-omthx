@@ -43,8 +43,13 @@ namespace Constants {
     constexpr int NETWORK_KEEPALIVE_INTVL_S = 2;   // repeat probes: unset kernel default is 75s
     constexpr int NETWORK_KEEPALIVE_CNT = 3;       // failed probes before the peer is declared gone
 
-    constexpr int NETWORK_ASYNC_COUNT = 4;           // Official: 4 (matches libomtnet)
-    constexpr int NETWORK_ASYNC_BUFFER_AV = 1048576; // Official: 1MB (matches libomtnet)
+    // 12, not libomtnet's 4: Wi-Fi pauses for 80-130 ms now and then (measured on a phone sharing at
+    // 60 fps). Four slots are 66 ms; a full queue evicts a frame, and one lost HX frame breaks the
+    // picture until a keyframe. Twelve rides out ~200 ms as a short delay instead.
+    constexpr int NETWORK_ASYNC_COUNT = 12;
+    // Each slot starts at 64 KB and grows to the largest frame it has carried (AsyncBuffer::resize),
+    // so the deeper queue does not reserve 12 MB per connection up front.
+    constexpr int NETWORK_ASYNC_BUFFER_AV = 65536;
     constexpr int NETWORK_ASYNC_COUNT_META_ONLY = 64;
     constexpr int NETWORK_ASYNC_BUFFER_META_ONLY = 1024;
     
