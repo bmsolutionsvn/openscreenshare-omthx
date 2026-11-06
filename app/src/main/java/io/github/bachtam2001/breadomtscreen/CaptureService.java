@@ -78,7 +78,9 @@ public class CaptureService extends Service {
     private static final int CHANNELS = 2;
     private static final int AUDIO_FRAMES = 960;          // 20 ms
     // How far the audio stamps may stray from the capture clock before they are re-aligned with it.
-    private static final long ANCHOR_TOLERANCE_NS = 10_000_000L;
+    // Above one mixer period (~21 ms): the reported capture position counts what sits in the system's
+    // capture pipe, so it jumps by up to a period, and re-aligning on that jitter jumped the stamps.
+    private static final long ANCHOR_TOLERANCE_NS = 40_000_000L;
     private static final long POLL_MS = 250;
     private static final long VIEWER_HOLD_MS = 5000;
 
