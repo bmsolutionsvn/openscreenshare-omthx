@@ -786,8 +786,10 @@ Java_io_github_bachtam2001_breadomtscreen_omt_OMTSender_nativeSendCoded(
     frame.FrameRateD = frameRateD;
     frame.AspectRatio = (float)width / (float)height;
     frame.Flags = OMTVideoFlags_None;
-    // Same height rule as the NV12 path (OMTBridge.cpp): HD and above is BT.709.
-    frame.ColorSpace = (height >= 720) ? OMTColorSpace_BT709 : OMTColorSpace_BT601;
+    // Every HX stream is BT.709 limited range at every size: the encoder signals BT.709 limited in
+    // its MediaFormat (OMTHXEncoder), and MediaCodec codes limited range. The NV12/VMX path above
+    // keeps its BT.601-below-720p rule, which describes the planes it packs itself.
+    frame.ColorSpace = OMTColorSpace_BT709;
     // The wire carries 100 ns ticks; MediaCodec reports nanoseconds.
     frame.Timestamp = ptsNs / 100;
     frame.Data = static_cast<uint8_t*>(data) + offset;
