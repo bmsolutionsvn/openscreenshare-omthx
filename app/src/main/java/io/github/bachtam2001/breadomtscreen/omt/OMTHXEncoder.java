@@ -29,6 +29,10 @@ public class OMTHXEncoder {
 
     /** One encoded access unit, ready for {@code OMTSender.sendCoded}. */
     public interface Sink {
+        /**
+         * The buffer is only valid for the duration of this call; a sink that keeps the bytes
+         * (e.g. to send them later) must copy them.
+         */
         void onAccessUnit(ByteBuffer data, int offset, int length, int codecTag,
                           int width, int height, int fpsN, int fpsD, long ptsNs, boolean keyframe);
     }
@@ -45,6 +49,8 @@ public class OMTHXEncoder {
     private Sink sink;
     private byte[] csd;
     private boolean released;
+    /** The keyframe with its headers prepended; reused, because the sink reads it only in the call. */
+    private ByteBuffer keyframeBuffer;
 
     /**
      * @param mime     {@code "video/hevc"} or {@code "video/avc"}, already checked against the
@@ -62,6 +68,12 @@ public class OMTHXEncoder {
         MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        // Android encoders code limited range, and the receiver converts a stream according to what
+        // it signals: without these three the picture is read as full-range and black comes out
+        // grey. BT.709 limited SDR is what every encoder here supports.
+        format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+        format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+        format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
         format.setInteger(MediaFormat.KEY_BITRATE_MODE,
                 MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
@@ -94,9 +106,15 @@ public class OMTHXEncoder {
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         } catch (IllegalArgumentException e) {
-            // Some encoders refuse the key (the emulator's software ones do). Nothing is lost:
-            // emit() puts the parameter sets in front of each IDR itself.
+            // Some encoders refuse an optional key (the emulator's software ones refuse prepended
+            // headers). Nothing is lost: emit() puts the parameter sets in front of each IDR
+            // itself. The colour keys go with them, because a stream with no colour declaration is
+            // still a stream and a failed configure is no stream at all.
+            Log.w(TAG, "encoder refused the format; retrying without prepended headers and colour keys");
             format.removeKey(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES);
+            format.removeKey(MediaFormat.KEY_COLOR_STANDARD);
+            format.removeKey(MediaFormat.KEY_COLOR_RANGE);
+            format.removeKey(MediaFormat.KEY_COLOR_TRANSFER);
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         }
         surface = codec.createInputSurface();
@@ -251,7 +269,12 @@ public class OMTHXEncoder {
         if (keyframe && csd != null && csd.length > 0) {
             // The encoder handed the parameter sets out of band: a receiver joining here needs them
             // in front of this IDR, exactly once.
-            ByteBuffer withHeaders = ByteBuffer.allocateDirect(csd.length + info.size);
+            final int needed = csd.length + info.size;
+            if (keyframeBuffer == null || keyframeBuffer.capacity() < needed) {
+                keyframeBuffer = ByteBuffer.allocateDirect(needed);
+            }
+            ByteBuffer withHeaders = keyframeBuffer;
+            withHeaders.clear();
             withHeaders.put(csd);
             withHeaders.put(buffer);
             withHeaders.flip();
