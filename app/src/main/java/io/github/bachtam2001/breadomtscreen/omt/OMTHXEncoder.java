@@ -29,6 +29,10 @@ public class OMTHXEncoder {
 
     /** One encoded access unit, ready for {@code OMTSender.sendCoded}. */
     public interface Sink {
+        /**
+         * The buffer is only valid for the duration of this call; a sink that keeps the bytes
+         * (e.g. to send them later) must copy them.
+         */
         void onAccessUnit(ByteBuffer data, int offset, int length, int codecTag,
                           int width, int height, int fpsN, int fpsD, long ptsNs, boolean keyframe);
     }
@@ -45,6 +49,8 @@ public class OMTHXEncoder {
     private Sink sink;
     private byte[] csd;
     private boolean released;
+    /** The keyframe with its headers prepended; reused, because the sink reads it only in the call. */
+    private ByteBuffer keyframeBuffer;
 
     /**
      * @param mime     {@code "video/hevc"} or {@code "video/avc"}, already checked against the
@@ -257,7 +263,12 @@ public class OMTHXEncoder {
         if (keyframe && csd != null && csd.length > 0) {
             // The encoder handed the parameter sets out of band: a receiver joining here needs them
             // in front of this IDR, exactly once.
-            ByteBuffer withHeaders = ByteBuffer.allocateDirect(csd.length + info.size);
+            final int needed = csd.length + info.size;
+            if (keyframeBuffer == null || keyframeBuffer.capacity() < needed) {
+                keyframeBuffer = ByteBuffer.allocateDirect(needed);
+            }
+            ByteBuffer withHeaders = keyframeBuffer;
+            withHeaders.clear();
             withHeaders.put(csd);
             withHeaders.put(buffer);
             withHeaders.flip();
