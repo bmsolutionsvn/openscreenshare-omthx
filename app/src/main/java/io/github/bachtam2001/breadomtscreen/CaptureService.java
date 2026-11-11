@@ -14,9 +14,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
-import android.media.AudioManager;
 import android.media.AudioPlaybackCaptureConfiguration;
-import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioTimestamp;
 import android.media.MediaCodecInfo;
@@ -39,7 +37,6 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXEncoder;
@@ -152,17 +149,13 @@ public class CaptureService extends Service {
     private int densityDpi;
 
     private AudioRecord audioRecord;
-    // Picture and sound leave the phone together. Sound is stamped with when the phone's speaker plays
-    // it (video players show each picture then), found by playing a chirp and hearing it come back,
-    // and held until that time; the picture waits only when the sound would still come later.
+    // Picture and sound leave the phone together. Sound is stamped with when the mixer took it, which
+    // is when the screen shows the matching picture; that time is found by playing a chirp and hearing
+    // it come back. Sound is held until its time; the picture waits only when the sound would come later.
     private final AvSync avSync = new AvSync();
     private TimedQueue videoQueue;
     private TimedQueue audioQueue;
     private SpeakerProbe speakerProbe;
-    // Games show each picture at once instead of waiting for its sound to reach the speaker, so while
-    // one plays sound is stamped with when the mixer took it, not when the speaker plays it.
-    private AudioManager.AudioPlaybackCallback playbackWatch;
-    private volatile boolean gameSound;
     private Thread audioThread;
     private volatile boolean audioRunning;
     private volatile float level;
@@ -201,9 +194,9 @@ public class CaptureService extends Service {
             if (!capture) {
                 captureFailed = false;
             }
-            if (shouldStartEncoder(capture, encoder != null, captureFailed)) {
+            if (shouldStartEncoder(capture, encoding(), captureFailed)) {
                 beginCapture();
-            } else if (!capture && encoder != null) {
+            } else if (!capture && encoding()) {
                 endCapture();
             }
             updateRates(nowMs);
@@ -413,7 +406,7 @@ public class CaptureService extends Service {
         // Stop (which would otherwise look like Go Live is unavailable until the app restarts).
         StatusListener listener = statusListener;
         if (listener != null) {
-            listener.onStatus(statusLine(false, 0, 0, 0, 0), 0f, false, null);
+            listener.onStatus("", 0f, false, null);  // not live: no idle line
         }
 
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -424,7 +417,7 @@ public class CaptureService extends Service {
 
     private void beginCapture() {
         startEncoder();
-        if (encoder != null && settings.soundOn) {
+        if (encoding() && settings.soundOn) {
             startAudio();
         }
     }
@@ -434,8 +427,12 @@ public class CaptureService extends Service {
         stopEncoder();
     }
 
+    private boolean encoding() {
+        return encoder != null;
+    }
+
     private void startEncoder() {
-        if (encoder != null || virtualDisplay == null) return;
+        if (encoding() || virtualDisplay == null) return;
         try {
             encoder = new OMTHXEncoder(codecMime, codecTag, liveWidth, liveHeight, fps,
                     OMTHXFormat.bitrate(liveWidth, liveHeight, fps, settings.quality, hevc),
@@ -533,7 +530,7 @@ public class CaptureService extends Service {
         }
         if (fit[0] == liveWidth && fit[1] == liveHeight && fps == oldFps) return;
 
-        boolean encoding = encoder != null;
+        boolean encoding = encoding();
         if (encoding) stopEncoder();
         liveWidth = fit[0];
         liveHeight = fit[1];
@@ -589,11 +586,10 @@ public class CaptureService extends Service {
         try {
             AudioPlaybackCaptureConfiguration.Builder builder =
                     new AudioPlaybackCaptureConfiguration.Builder(projection)
-                            .addMatchingUsage(AudioAttributes.USAGE_GAME);
-            if (!settings.gameOnly) {
-                builder.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN);
-            }
+                            // Everything Android lets another app capture.
+                            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN);
             AudioPlaybackCaptureConfiguration capture = builder.build();
 
             final int minBytes = AudioRecord.getMinBufferSize(SAMPLE_RATE,
@@ -616,17 +612,6 @@ public class CaptureService extends Service {
                 speakerProbe = new SpeakerProbe();
             } catch (RuntimeException e) {
                 Log.w(TAG, "Cannot play the speaker probe; sound is not shifted", e);
-            }
-            final AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audioManager != null) {
-                playbackWatch = new AudioManager.AudioPlaybackCallback() {
-                    @Override
-                    public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
-                        gameSound = anyGame(configs);
-                    }
-                };
-                audioManager.registerAudioPlaybackCallback(playbackWatch, new Handler(Looper.getMainLooper()));
-                gameSound = anyGame(audioManager.getActivePlaybackConfigurations());
             }
             soundOff = false;
             audioRunning = true;
@@ -665,21 +650,8 @@ public class CaptureService extends Service {
             speakerProbe.stop();
             speakerProbe = null;
         }
-        if (playbackWatch != null) {
-            final AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audioManager != null) audioManager.unregisterAudioPlaybackCallback(playbackWatch);
-            playbackWatch = null;
-        }
-        gameSound = false;
         releaseAudio();
         level = 0f;
-    }
-
-    private static boolean anyGame(List<AudioPlaybackConfiguration> configs) {
-        for (AudioPlaybackConfiguration c : configs) {
-            if (c.getAudioAttributes().getUsage() == AudioAttributes.USAGE_GAME) return true;
-        }
-        return false;
     }
 
     private void releaseAudio() {
@@ -698,10 +670,9 @@ public class CaptureService extends Service {
         long firstFrameNs = -1;
         long framesSoFar = 0;
         long nextCheck = 0;  // framesSoFar at which to measure the capture clock again
-        long speakerShiftNs = 0; // capture time -> when the phone's speaker plays it, from the probe
-        long mixerShiftNs = 0;   // capture time -> when the mixer took it
+        long mixerShiftNs = 0;   // capture time -> when the mixer took it, from the probe
         boolean shifted = false;
-        long heardNs = -1;       // when the latest chirp was captured, until paired with its speaker time
+        long heardNs = -1;       // when the latest chirp was captured, until paired with its mixer time
         long lastHeardNs = Long.MIN_VALUE / 2;  // half, so atNs - lastHeardNs cannot overflow
         int pairedChirp = 0;
         while (audioRunning) {
@@ -740,11 +711,8 @@ public class CaptureService extends Service {
                     lastHeardNs = atNs;
                 }
                 if (heardNs >= 0 && probe.chirpId() != pairedChirp) {
-                    final long measured = probe.chirpSpeakerNs() - heardNs;
-                    if (Math.abs(measured) < 1_000_000_000L) {  // else not this chirp: wait for the next
-                        final long mixer = probe.chirpMixerNs() - heardNs;
-                        speakerShiftNs = shifted
-                                ? AudioPack.anchor(speakerShiftNs, measured, PROBE_TOLERANCE_NS) : measured;
+                    final long mixer = probe.chirpMixerNs() - heardNs;
+                    if (Math.abs(mixer) < 1_000_000_000L) {  // else not this chirp: wait for the next
                         mixerShiftNs = shifted ? AudioPack.anchor(mixerShiftNs, mixer, PROBE_TOLERANCE_NS) : mixer;
                         shifted = true;
                     }
@@ -752,8 +720,7 @@ public class CaptureService extends Service {
                     heardNs = -1;
                 }
             }
-            // When the phone's speaker plays this block: what a video player lines its picture up with.
-            final long ptsNs = capturedNs + (gameSound ? mixerShiftNs : speakerShiftNs);
+            final long ptsNs = capturedNs + mixerShiftNs;
             final long endNs = AudioPack.ptsNs(ptsNs, framesRead, SAMPLE_RATE);
             final OMTSender s = sender;
             final TimedQueue q = audioQueue;
@@ -843,14 +810,14 @@ public class CaptureService extends Service {
 
     private void publishStatus(int viewers) {
         final String line;
-        if (encoder != null) {
+        if (encoding()) {
             line = statusLine(true, liveWidth, liveHeight, fps, viewers);
         } else if (captureFailed) {
             line = encoderFailedLine(liveWidth, liveHeight);
         } else {
             line = statusLine(false, 0, 0, 0, 0);
         }
-        final LiveStats stats = encoder == null ? null : buildLiveStats(SystemClock.elapsedRealtime());
+        final LiveStats stats = !encoding() ? null : buildLiveStats(SystemClock.elapsedRealtime());
         final float currentLevel = audioRunning ? level : 0f;
         StatusListener listener = statusListener;
         if (listener != null) {

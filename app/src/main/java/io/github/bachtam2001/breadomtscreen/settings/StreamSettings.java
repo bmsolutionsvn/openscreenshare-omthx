@@ -25,9 +25,8 @@ public final class StreamSettings {
     /** "auto", "hevc" or "h264". */
     public String codec;
     public float keyframeSeconds;
+    /** false = no sound is captured, and Android's Record audio prompt is never shown. */
     public boolean soundOn;
-    /** true = USAGE_GAME only; false = game, media and unknown, as before. */
-    public boolean gameOnly;
     public boolean keepScreenOn;
 
     private StreamSettings(String name) {
@@ -38,7 +37,6 @@ public final class StreamSettings {
         this.codec = "auto";
         this.keyframeSeconds = 1f;
         this.soundOn = true;
-        this.gameOnly = false;
         this.keepScreenOn = true;
     }
 
@@ -57,7 +55,6 @@ public final class StreamSettings {
             // A float keeps "0.5" a float; the keyframe values are exactly representable.
             o.put("keyframeSeconds", (double) keyframeSeconds);
             o.put("soundOn", soundOn);
-            o.put("gameOnly", gameOnly);
             o.put("keepScreenOn", keepScreenOn);
         } catch (JSONException e) {
             // org.json never throws for these keys; a value that cannot be written is a bug, and
@@ -81,7 +78,6 @@ public final class StreamSettings {
         s.codec = pick(o.optString("codec", "auto"), CODECS, "auto");
         s.keyframeSeconds = pick((float) o.optDouble("keyframeSeconds", 1.0), KEYFRAMES, 1f);
         s.soundOn = o.optBoolean("soundOn", true);
-        s.gameOnly = o.optBoolean("gameOnly", false);
         s.keepScreenOn = o.optBoolean("keepScreenOn", true);
         return s;
     }

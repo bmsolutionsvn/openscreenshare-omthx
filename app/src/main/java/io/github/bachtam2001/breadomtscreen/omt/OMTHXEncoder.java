@@ -88,6 +88,9 @@ public class OMTHXEncoder {
         }
 
         codec = MediaCodec.createEncoderByType(mime);
+        // Asking for more bits than this encoder takes fails the start; its ceiling is still a stream.
+        format.setInteger(MediaFormat.KEY_BIT_RATE, codec.getCodecInfo().getCapabilitiesForType(mime)
+                .getVideoCapabilities().getBitrateRange().clamp(bitrate));
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         } catch (IllegalArgumentException e) {

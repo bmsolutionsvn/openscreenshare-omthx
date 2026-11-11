@@ -72,16 +72,16 @@ public class OMTHXFormatTest {
 
     @Test
     public void bitrateScalesWithPixelsAndFrames() {
-        assertEquals(4_000_000, OMTHXFormat.bitrate(1920, 1080, 30, 1, true));    // Low, raised to the floor
-        assertEquals(7_464_960, OMTHXFormat.bitrate(1920, 1080, 60, 1, true));    // Low at 60 fps
-        assertEquals(6_220_800, OMTHXFormat.bitrate(1920, 1080, 30, 50, true));   // Medium
-        assertEquals(9_331_200, OMTHXFormat.bitrate(1920, 1080, 30, 100, true));  // High
+        assertEquals(7_464_960, OMTHXFormat.bitrate(1920, 1080, 30, 1, true));    // Low
+        assertEquals(14_929_920, OMTHXFormat.bitrate(1920, 1080, 60, 1, true));   // Low at 60 fps
+        assertEquals(15_552_000, OMTHXFormat.bitrate(1920, 1080, 30, 50, true));  // Medium
+        assertEquals(21_772_800, OMTHXFormat.bitrate(1920, 1080, 30, 100, true)); // High
     }
 
     @Test
     public void bitrateCovers4K120() {
-        assertEquals(149_299_200, OMTHXFormat.bitrate(3840, 2160, 120, 100, true));
-        assertEquals(238_878_720, OMTHXFormat.bitrate(3840, 2160, 120, 100, false)); // H.264 +60%
+        assertEquals(119_439_360, OMTHXFormat.bitrate(3840, 2160, 120, 1, true));
+        assertEquals(191_102_976, OMTHXFormat.bitrate(3840, 2160, 120, 1, false)); // H.264 +60%
     }
 
     @Test

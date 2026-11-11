@@ -315,7 +315,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Size" />
+            android:text="Resolution" />
 
         <RadioGroup
             android:id="@+id/size_group"
@@ -329,7 +329,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Rate" />
+            android:text="FPS" />
 
         <RadioGroup
             android:id="@+id/rate_group"
@@ -395,6 +395,13 @@
             android:layout_marginTop="8dp"
             android:orientation="horizontal" />
 
+        <TextView
+            style="@style/Hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Shorter: a new viewer or a lost frame recovers sooner, but uses more data." />
+
         <!-- Sound -->
         <TextView
             style="@style/Section"
@@ -408,21 +415,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="8dp"
-            android:text="Send sound" />
-
-        <TextView
-            style="@style/Label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Capture" />
-
-        <RadioGroup
-            android:id="@+id/capture_group"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal" />
+            android:text="Sound capture" />
 
         <TextView
             android:id="@+id/sound_hint"

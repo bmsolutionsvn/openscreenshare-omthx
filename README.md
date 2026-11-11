@@ -33,14 +33,14 @@ vMix can't decode OMT-HX itself. BreadCamera or OMT-Bridge converts it, picture 
 
 - Android 10 (API 29) or later, arm64-v8a. Game-only sharing needs Android 14.
 - A **5 GHz or Wi-Fi 6 router**, or a **USB-C Ethernet adapter with charging pass-through**.
-- Bandwidth: about **15 Mbps per phone** at Medium quality, 2400×1080 60 fps. Ten phones need roughly **150–300 Mbps** in total.
+- Bandwidth: about **40 Mbps per phone** at Medium quality, 2400×1080 60 fps (Low 19, High 54). Ten phones need roughly **200–550 Mbps** in total.
 
 ## Usage
 
 1. Install the APK and open **OMT Screen**.
-2. Set the name and the picture: **Size** (Native, 1440, 1080 or 720 — caps the short side), **Rate** (30, 60, 90 or 120; only what this phone can do), **Quality** (Low / Medium / High, with a live Mbps estimate), **Codec** (Auto / H.265 / H.264) and **Keyframe** (0.5 s / 1 s / 2 s). Under **Sound** set **Send sound** and **Capture** (Game only, or Game + media); under **Phone** set **Keep the screen on while live**.
+2. Set the name and the picture: **Resolution** (Native, 1440, 1080 or 720 — caps the short side), **FPS** (30, 60, 90 or 120; only what this phone can do), **Quality** (Low / Medium / High, with a live Mbps estimate), **Codec** (Auto / H.265 / H.264) and **Keyframe** (0.5 s / 1 s / 2 s). Under **Sound** keep **Sound capture** on (off means no sound and no Record audio prompt); under **Phone** set **Keep the screen on while live**.
 3. Optionally save the setup: **Save** next to the preset list names it, and picking that name later fills every control back in. Long-press the preset list to delete a preset.
-4. Tap **Go Live** and allow Record audio. Android needs that permission to capture game sound, and it is only asked for when **Send sound** is on; the microphone is never used.
+4. Tap **Go Live** and allow Record audio. Android needs that permission to capture the phone's sound; the microphone is never used. Without it the stream has no sound.
 5. Accept Android's **Start sharing?** prompt. On Android 14+, choose the game app.
 6. Switch to the game. The phone shows `Idle: waiting for a viewer` until a receiver connects.
 7. Add the source in BreadCamera or OMT-Bridge.
@@ -58,7 +58,7 @@ While a viewer is watching, the card under the status line shows one row per num
 - **Viewers**: the IPv4 address of each receiver watching the picture.
 - **Sound**: the sound meter, or `Sound off`.
 - **Battery**: level, whether the phone is charging, and the battery temperature.
-- **Warning banner** (amber, with an icon): `Phone is hot: lower the rate or size.` or `Battery low: plug in the charger.` The notification carries the same warning.
+- **Warning banner** (amber, with an icon): `Phone is hot: lower the FPS or resolution.` or `Battery low: plug in the charger.` The notification carries the same warning.
 
 Every setting is disabled while live: stop to change it.
 
@@ -92,10 +92,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File qa/run-audio-frame.ps1   # O
 9. Ending sharing from Android's own controls stops the app.
 10. Refusing Record audio still goes live, with the "Sound is off" message.
 11. Stop, then Go Live again, asks consent again and works.
-12. Each Size and Rate choice reaches the receiver at that size and rate.
+12. Each Resolution and FPS choice reaches the receiver at that size and rate.
 13. 90 and 120 appear only on a high-refresh phone.
 14. H.264 is forced when chosen.
-15. "Game only" drops a music app's sound.
+15. A game's sound and a music app's sound both reach the receiver.
 16. The live card's numbers match omthx-recv's within a few percent.
 17. The screen stays on with Keep screen on.
 18. The hot and the low-battery banners appear when they should.

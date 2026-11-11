@@ -2,16 +2,14 @@ package io.github.bachtam2001.breadomtscreen;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
-import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.util.Log;
 
 /**
- * Plays a quiet 18 kHz chirp as media sound every 20 s and works out when it leaves the speaker.
- * The capture finds the same chirp, so (speaker time - captured time) maps every captured sample to
- * when the phone's speaker plays it: the moment a video player shows the matching picture. Android's
- * own reports of capture and output delay are not reliable enough for this (on a Xiaomi 14T they
- * were off by ~300 ms together).
+ * Plays a quiet 18 kHz chirp as media sound every 20 s and works out when the mixer took it.
+ * The capture finds the same chirp, so (mixer time - captured time) maps every captured sample to
+ * when it was mixed: the moment the screen shows the matching picture. Android's own reports of
+ * capture delay are not reliable enough for this (on a Xiaomi 14T they were off by ~300 ms).
  */
 final class SpeakerProbe {
 
@@ -24,9 +22,7 @@ final class SpeakerProbe {
     private final AudioTrack track;
     private final Thread thread;
     private volatile boolean running = true;
-    /** Speaker time of the latest chirp's first sample, System.nanoTime(); 0 until one is timed. */
-    private volatile long chirpSpeakerNs;
-    /** When the mixer took the same chirp, before the speaker's delay. */
+    /** When the mixer took the latest chirp's first sample, System.nanoTime(); 0 until one is timed. */
     private volatile long chirpMixerNs;
     /** Bumped for each chirp timed, so the capture pairs one detection with one chirp. */
     private volatile int chirpId;
@@ -55,10 +51,6 @@ final class SpeakerProbe {
         return chirpId;
     }
 
-    long chirpSpeakerNs() {
-        return chirpSpeakerNs;
-    }
-
     long chirpMixerNs() {
         return chirpMixerNs;
     }
@@ -80,7 +72,6 @@ final class SpeakerProbe {
 
     private void loop() {
         final short[] block = new short[BLOCK * 2];  // stereo, interleaved
-        final AudioTimestamp ts = new AudioTimestamp();
         long written = 0;
         long chirpFrame = -1;  // the chirp's first frame while its speaker time is still unknown
         long nextChirp = System.nanoTime() + FIRST_NS;
@@ -106,12 +97,7 @@ final class SpeakerProbe {
             if (chirpNow || chirpFrame < 0) continue;
             final long head = track.getPlaybackHeadPosition() & 0xFFFFFFFFL;
             if (head < chirpFrame) continue;
-            // When the mixer took the chirp: sound lined up with the screen as captured.
             chirpMixerNs = System.nanoTime() - (head - chirpFrame) * 1_000_000_000L / RATE;
-            // No playback timestamps (the emulator gives none): fall back to the mixer's time.
-            chirpSpeakerNs = track.getTimestamp(ts) && ts.framePosition > 0
-                    ? ts.nanoTime + (chirpFrame - ts.framePosition) * 1_000_000_000L / RATE
-                    : chirpMixerNs;
             chirpId++;
             chirpFrame = -1;
         }

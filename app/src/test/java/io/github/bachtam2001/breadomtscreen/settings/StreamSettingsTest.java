@@ -1,7 +1,6 @@
 package io.github.bachtam2001.breadomtscreen.settings;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -19,7 +18,6 @@ public class StreamSettingsTest {
         s.codec = "h264";
         s.keyframeSeconds = 0.5f;
         s.soundOn = false;
-        s.gameOnly = true;
         s.keepScreenOn = false;
 
         StreamSettings parsed = StreamSettings.fromJson(s.toJson(), "X");
@@ -30,7 +28,6 @@ public class StreamSettingsTest {
         assertEquals(s.codec, parsed.codec);
         assertEquals(s.keyframeSeconds, parsed.keyframeSeconds, 0f);
         assertEquals(s.soundOn, parsed.soundOn);
-        assertEquals(s.gameOnly, parsed.gameOnly);
         assertEquals(s.keepScreenOn, parsed.keepScreenOn);
     }
 
@@ -42,7 +39,6 @@ public class StreamSettingsTest {
         assertEquals("auto", parsed.codec);
         assertEquals("X", parsed.name);
         assertTrue(parsed.soundOn);
-        assertFalse(parsed.gameOnly);
         assertTrue(parsed.keepScreenOn);
         assertEquals(0, parsed.shortSideCap);
         assertEquals(50, parsed.quality);

@@ -105,7 +105,6 @@ public class MainActivity extends Activity {
     private RadioGroup qualityGroup;
     private RadioGroup codecGroup;
     private RadioGroup keyframeGroup;
-    private RadioGroup captureGroup;
     private TextView estimate;
     private Switch soundSwitch;
     private Switch keepScreenSwitch;
@@ -164,7 +163,6 @@ public class MainActivity extends Activity {
         qualityGroup = findViewById(R.id.quality_group);
         codecGroup = findViewById(R.id.codec_group);
         keyframeGroup = findViewById(R.id.keyframe_group);
-        captureGroup = findViewById(R.id.capture_group);
         estimate = findViewById(R.id.estimate);
         soundSwitch = findViewById(R.id.sound);
         keepScreenSwitch = findViewById(R.id.keep_screen_on);
@@ -193,7 +191,7 @@ public class MainActivity extends Activity {
         } else {
             // No service to report: seed the idle state rather than leaving a stale "Stop".
             applyLiveState(false);
-            statusText.setText(CaptureService.statusLine(false, 0, 0, 0, 0));
+            statusText.setText("");  // the idle line shows only once Go Live has started
             meter.setProgress(0);
             soundOffText.setVisibility(View.GONE);
             bindStats(null);
@@ -229,8 +227,6 @@ public class MainActivity extends Activity {
                 {"auto", "Auto"}, {"hevc", "H.265"}, {"h264", "H.264"}});
         addSegments(keyframeGroup, new Object[][]{
                 {0.5f, "0.5 s"}, {1f, "1 s"}, {2f, "2 s"}});
-        addSegments(captureGroup, new Object[][]{
-                {"game", "Game only"}, {"media", "Game + media"}});
 
         if (!Codecs.hasHevc()) {
             // No encoder, no offer: a button that cannot work is worse than no button.
@@ -270,7 +266,6 @@ public class MainActivity extends Activity {
         qualityGroup.setOnCheckedChangeListener((group, id) -> onSettingChanged());
         codecGroup.setOnCheckedChangeListener((group, id) -> onSettingChanged());
         keyframeGroup.setOnCheckedChangeListener((group, id) -> onSettingChanged());
-        captureGroup.setOnCheckedChangeListener((group, id) -> onSettingChanged());
         soundSwitch.setOnCheckedChangeListener((button, checked) -> onSettingChanged());
         keepScreenSwitch.setOnCheckedChangeListener((button, checked) -> onSettingChanged());
 
@@ -338,8 +333,6 @@ public class MainActivity extends Activity {
         settings.quality = intTag(qualityGroup, settings.quality);
         settings.codec = stringTag(codecGroup, settings.codec);
         settings.keyframeSeconds = floatTag(keyframeGroup, settings.keyframeSeconds);
-        settings.gameOnly = "game".equals(stringTag(captureGroup,
-                settings.gameOnly ? "game" : "media"));
         settings.soundOn = soundSwitch.isChecked();
         settings.keepScreenOn = keepScreenSwitch.isChecked();
     }
@@ -355,7 +348,6 @@ public class MainActivity extends Activity {
         checkTag(qualityGroup, settings.quality);
         checkTag(codecGroup, settings.codec);
         checkTag(keyframeGroup, settings.keyframeSeconds);
-        checkTag(captureGroup, settings.gameOnly ? "game" : "media");
         soundSwitch.setChecked(settings.soundOn);
         keepScreenSwitch.setChecked(settings.keepScreenOn);
         binding = false;
@@ -413,8 +405,7 @@ public class MainActivity extends Activity {
         soundSwitch.setAlpha(enabled ? 1f : 0.45f);
         keepScreenSwitch.setEnabled(enabled);
         keepScreenSwitch.setAlpha(enabled ? 1f : 0.45f);
-        RadioGroup[] groups = {sizeGroup, rateGroup, qualityGroup, codecGroup, keyframeGroup,
-                captureGroup};
+        RadioGroup[] groups = {sizeGroup, rateGroup, qualityGroup, codecGroup, keyframeGroup};
         for (RadioGroup group : groups) {
             group.setEnabled(enabled);
             for (int i = 0; i < group.getChildCount(); i++) {

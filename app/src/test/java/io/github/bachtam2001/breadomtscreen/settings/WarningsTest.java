@@ -8,7 +8,7 @@ import org.junit.Test;
 /** The two warning rules, and the one that must stay silent. */
 public class WarningsTest {
 
-    private static final String HOT = "Phone is hot: lower the rate or size.";
+    private static final String HOT = "Phone is hot: lower the FPS or resolution.";
     private static final String LOW = "Battery low: plug in the charger.";
 
     @Test

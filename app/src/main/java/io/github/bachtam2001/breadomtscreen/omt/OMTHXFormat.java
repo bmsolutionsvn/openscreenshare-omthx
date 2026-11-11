@@ -20,9 +20,10 @@ public final class OMTHXFormat {
 
     // Bits per pixel per frame for HEVC CBR. A 1080p30-shaped table would starve 4K120, so the
     // budget scales with pixels *and* frames; these three numbers are the only tuning knobs.
-    private static final double BPP_LOW = 0.06;
-    private static final double BPP_MEDIUM = 0.10;
-    private static final double BPP_HIGH = 0.15;
+    // Estimated, not measured on a phone. Raise these if a level still looks soft on the receiver.
+    private static final double BPP_LOW = 0.12;
+    private static final double BPP_MEDIUM = 0.25;
+    private static final double BPP_HIGH = 0.35;
     private static final double H264_FACTOR = 1.6;   // the same picture costs ~60% more in H.264
     private static final long MIN_BITRATE = 4_000_000L;
     private static final long MAX_BITRATE = 250_000_000L;

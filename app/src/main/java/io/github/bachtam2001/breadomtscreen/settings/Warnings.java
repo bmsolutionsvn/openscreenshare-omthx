@@ -6,7 +6,7 @@ public final class Warnings {
     /** The value of {@code PowerManager.THERMAL_STATUS_SEVERE}, kept here so the rule is JVM-testable. */
     public static final int THERMAL_SEVERE = 3;
 
-    public static final String HOT = "Phone is hot: lower the rate or size.";
+    public static final String HOT = "Phone is hot: lower the FPS or resolution.";
     public static final String BATTERY_LOW = "Battery low: plug in the charger.";
 
     private Warnings() {
