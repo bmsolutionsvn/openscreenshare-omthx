@@ -39,6 +39,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
+import io.github.bachtam2001.breadomtscreen.omt.KeyframeGate;
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXEncoder;
 import io.github.bachtam2001.breadomtscreen.omt.OMTHXFormat;
 import io.github.bachtam2001.breadomtscreen.omt.OMTSender;
@@ -439,6 +440,7 @@ public class CaptureService extends Service {
                     settings.keyframeSeconds);
             final OMTHXEncoder enc = encoder;
             final TimedQueue delay = new TimedQueue("OMTPictureDelay");
+            final KeyframeGate keyframeGate = new KeyframeGate();
             videoQueue = delay;
             enc.start((data, offset, length, tag, width, height, fpsN, fpsD, ptsNs, keyframe) -> {
                 codedFrames.incrementAndGet();
@@ -459,8 +461,12 @@ public class CaptureService extends Service {
                         });
                     }
                     // A receiver lost a frame: answer with a keyframe now instead of freezing up to
-                    // the keyframe interval. This is the "Recovered" number on the live card.
+                    // the keyframe interval. Several receivers losing together are one keyframe per
+                    // gate gap. This is the "Recovered" number on the live card.
                     if (s.takeKeyframeRequest()) {
+                        keyframeGate.request();
+                    }
+                    if (keyframeGate.take(SystemClock.elapsedRealtime())) {
                         recoveredFrames.incrementAndGet();
                         enc.requestKeyframe();
                     }
