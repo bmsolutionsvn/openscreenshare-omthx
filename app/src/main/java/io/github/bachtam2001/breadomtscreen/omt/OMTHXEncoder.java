@@ -106,9 +106,15 @@ public class OMTHXEncoder {
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         } catch (IllegalArgumentException e) {
-            // Some encoders refuse the key (the emulator's software ones do). Nothing is lost:
-            // emit() puts the parameter sets in front of each IDR itself.
+            // Some encoders refuse an optional key (the emulator's software ones refuse prepended
+            // headers). Nothing is lost: emit() puts the parameter sets in front of each IDR
+            // itself. The colour keys go with them, because a stream with no colour declaration is
+            // still a stream and a failed configure is no stream at all.
+            Log.w(TAG, "encoder refused the format; retrying without prepended headers and colour keys");
             format.removeKey(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES);
+            format.removeKey(MediaFormat.KEY_COLOR_STANDARD);
+            format.removeKey(MediaFormat.KEY_COLOR_RANGE);
+            format.removeKey(MediaFormat.KEY_COLOR_TRANSFER);
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         }
         surface = codec.createInputSurface();
